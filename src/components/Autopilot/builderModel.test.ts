@@ -9,6 +9,11 @@ import {
   printExpr,
   type RuleAST,
   sigLabel,
+  aggUnit,
+  aggValueFromDisplay,
+  aggValueToDisplay,
+  clampFromDisplay,
+  clampToDisplay,
   localizeTempText,
   sigUnit,
   sigValueFromDisplay,
@@ -448,5 +453,41 @@ describe('Celsius display', () => {
     expect(localizeTempText('Hold room +3°F', 'C')).toBe('Hold room +1.7°C')
     expect(localizeTempText('Hold room +3°F', 'F')).toBe('Hold room +3°F')
     expect(templateRule('hold-room', 'C')?.name).toBe('Hold room +1.7°C')
+  })
+})
+
+describe('review fixes: precision, aggregates and clamps', () => {
+  it('keeps the precision of thresholds it does not convert', () => {
+    const b: BuilderRule = { ...blankRule(), when: { type: 'cond', signal: '{side}.heartRate', op: '>', value: 100.4 }, ifs: [{ type: 'cond', signal: '{side}.movement', op: '>', value: 0.04 }] }
+    for (const unit of ['F', 'C'] as const) {
+      const text = buildSentence(b, '12h', unit).map(c => c.text).join('')
+      expect(text).toContain('rises above 100.4bpm')
+      expect(text).toContain('rises above 0.04')
+    }
+  })
+
+  it('leaves windowed sums in °F and counts unitless, converting min/max/avg as readings', () => {
+    // Two 77°F samples sum to 154°F; as Celsius readings they'd sum to 50, not toC(154).
+    expect(aggValueToDisplay('ambient.temperature', 'sum', 154, 'C')).toBe(154)
+    expect(aggValueFromDisplay('ambient.temperature', 'sum', 154, 'C')).toBe(154)
+    expect(aggUnit('ambient.temperature', 'sum', 'C')).toBe('°F')
+    expect(aggValueToDisplay('ambient.temperature', 'count', 12, 'C')).toBe(12)
+    expect(aggUnit('ambient.temperature', 'count', 'C')).toBe('')
+    for (const agg of ['avg', 'min', 'max', undefined]) {
+      expect(aggValueToDisplay('ambient.temperature', agg, 77, 'C')).toBe(25)
+      expect(aggUnit('ambient.temperature', agg, 'C')).toBe('°C')
+    }
+    const sum: BuilderRule = { ...blankRule(), when: { type: 'agg', agg: 'sum', signal: 'ambient.temperature', window: 10, op: '>', value: 154 } }
+    expect(buildSentence(sum, '12h', 'C').map(c => c.text).join('')).toContain('rises above 154°F')
+  })
+
+  it('steps clamps in whole °C that always store as whole °F', () => {
+    for (let c = 13; c <= 43; c++) {
+      const f = clampFromDisplay(c, 'C')
+      expect(Number.isInteger(f)).toBe(true)
+      expect(clampToDisplay(f, 'C')).toBe(c)
+    }
+    expect(clampFromDisplay(20.5, 'F')).toBe(21)
+    expect(clampToDisplay(68, 'F')).toBe(68)
   })
 })

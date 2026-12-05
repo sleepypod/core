@@ -487,6 +487,50 @@ function fmtNum(v: number): string {
   return Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10)
 }
 
+/**
+ * A windowed sum of absolute temperatures can't convert as one reading (each
+ * sample carries the 32° offset), and a count isn't a temperature at all, so
+ * both stay as stored: sums read in °F, counts are unitless.
+ */
+function convertsAsReading(agg: string | undefined): boolean {
+  return agg !== 'sum' && agg !== 'count'
+}
+
+/** A compared value (optionally a window aggregate) in the user's unit. */
+export function aggValueToDisplay(id: string, agg: string | undefined, value: number, unit: TempUnit): number {
+  return convertsAsReading(agg) ? sigValueToDisplay(id, value, unit) : value
+}
+
+/** A compared value typed in the user's unit, back to the stored unit. */
+export function aggValueFromDisplay(id: string, agg: string | undefined, value: number, unit: TempUnit): number {
+  return convertsAsReading(agg) ? sigValueFromDisplay(id, value, unit) : value
+}
+
+/** Unit suffix for a compared value: sums stay °F, counts have none. */
+export function aggUnit(id: string, agg: string | undefined, unit: TempUnit): string {
+  if (agg === 'count') return ''
+  return sigUnit(id, agg === 'sum' ? 'F' : unit)
+}
+
+/**
+ * Text for a compared value: temperatures that were converted read rounded,
+ * anything else keeps the precision the rule compares against.
+ */
+export function fmtCompared(id: string, agg: string | undefined, value: number, unit: TempUnit): string {
+  const shown = aggValueToDisplay(id, agg, value, unit)
+  return `${shown === value ? String(value) : fmtNum(shown)}${aggUnit(id, agg, unit)}`
+}
+
+/** A clamp bound in whole display degrees (whole °C for Celsius). */
+export function clampToDisplay(f: number, unit: TempUnit): number {
+  return unit === 'C' ? Math.round(toC(f)) : f
+}
+
+/** A clamp bound typed in the user's unit, as the whole °F the server requires. */
+export function clampFromDisplay(v: number, unit: TempUnit): number {
+  return Math.round(unit === 'C' ? toF(v) : v)
+}
+
 function opWord(op: UiOp): string {
   return ({ '>': 'rises above', '≥': 'is at least', '<': 'drops below', '≤': 'is at most', '==': 'equals', '≠': 'differs from' } as Record<UiOp, string>)[op]
 }
@@ -503,14 +547,14 @@ export function fmtClock(hhmm: string, timeFormat: TimeFormat = '12h'): string {
 /** Assemble the plain-English "reads as" sentence with highlightable spans. */
 export function buildSentence(r: BuilderRule, timeFormat: TimeFormat = '12h', unit: TempUnit = 'F'): SentenceChunk[] {
   const out: SentenceChunk[] = []
-  const val = (id: string, v: number) => `${fmtNum(sigValueToDisplay(id, v, unit))}${sigUnit(id, unit)}`
+  const val = (id: string, v: number, agg?: string) => fmtCompared(id, agg, v, unit)
   const sideShort = r.side === 'both' ? '' : `${r.side}-side `
   out.push({ text: 'When ' })
   const w = r.when
   if (w.type === 'agg') {
     out.push({ text: `${sideShort}${sigLabel(w.signal).toLowerCase()} `, hot: true })
     out.push({ text: `${w.agg === 'avg' ? 'averages' : w.agg} ` })
-    out.push({ text: `${opWord(w.op)} ${val(w.signal, w.value)}`, hot: true })
+    out.push({ text: `${opWord(w.op)} ${val(w.signal, w.value, w.agg)}`, hot: true })
     out.push({ text: ` over the last ` })
     out.push({ text: `${w.window} min`, hot: true })
   }
@@ -538,7 +582,7 @@ export function buildSentence(r: BuilderRule, timeFormat: TimeFormat = '12h', un
       if (a.expr != null) {
         out.push({ text: `set temperature to ` })
         out.push({ text: a.expr, hot: true, mono: true })
-        out.push({ text: ` (${unit === 'C' ? 'expression in °F, ' : ''}clamped ${fmtNum(tempToDisplay(a.clamp[0], unit))}–${fmtNum(tempToDisplay(a.clamp[1], unit))}°${unit})` })
+        out.push({ text: ` (${unit === 'C' ? 'expression in °F, ' : ''}clamped ${clampToDisplay(a.clamp[0], unit)}–${clampToDisplay(a.clamp[1], unit)}°${unit})` })
       }
       else {
         const delta = a.delta ?? 0

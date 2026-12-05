@@ -47,5 +47,8 @@ export function useTemperatureUnit() {
   /** The unit suffix string. */
   const suffix = `°${unit}`
 
-  return { unit, convert, formatTemp, formatTempShort, formatConverted, suffix }
+  /** False until the stored preference has loaded; `unit` is the 'F' fallback until then. */
+  const ready = settings !== undefined
+
+  return { unit, ready, convert, formatTemp, formatTempShort, formatConverted, suffix }
 }

@@ -17,7 +17,7 @@ export function RulePage({ id, template }: { id: string, template?: string }) {
   const pathname = usePathname()
   const lang = pathname?.split('/')[1] || 'en'
   const utils = trpc.useUtils()
-  const { unit } = useTemperatureUnit()
+  const { unit, ready: unitReady } = useTemperatureUnit()
   const isNew = id === 'new'
   const numericId = Number(id)
   const validId = !isNew && Number.isInteger(numericId) && numericId > 0
@@ -43,6 +43,9 @@ export function RulePage({ id, template }: { id: string, template?: string }) {
     return <Card><InlineError>{`No automation "${id}".`}</InlineError></Card>
   }
   if (validId && ruleQ.isLoading) return <Skeleton className="h-[520px]" />
+  // A template's name carries a unit ("Hold room +3°F") and the editor clones it
+  // once, so wait for the stored unit rather than starting from the °F fallback.
+  if (isNew && template && !unitReady) return <Skeleton className="h-[520px]" />
   const row = ruleQ.data
   if (!isNew && !row) {
     return <Card><InlineError>{ruleQ.error?.message ?? `Automation ${id} not found`}</InlineError></Card>

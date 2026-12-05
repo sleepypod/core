@@ -18,7 +18,7 @@ import { HoverMark, SegmentedControl, useHoverFraction } from '@/src/components/
 import { cn } from '@/lib/utils'
 import { Icon } from './icons'
 import { Card, SideBadge, Toggle } from './primitives'
-import { buildSentence, fromAST, sigUnit, sigValueToDisplay } from './builderModel'
+import { aggUnit, aggValueToDisplay, buildSentence, fromAST } from './builderModel'
 import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
 import type { TempUnit } from '@/src/lib/tempUtils'
 import { SIGNALS } from './builderModel'
@@ -80,12 +80,12 @@ function ruleMode(r: Pick<DiagRule, 'enabled' | 'dryRun'>): RuleMode {
   return r.dryRun ? 'dryrun' : 'live'
 }
 
-function signalMeta(key: string, tempUnit: TempUnit): { label: string, unit: string } {
+function signalLabel(key: string): string {
   const templ = key.replace(/^(left|right)\./, '{side}.')
   const def = SIGNALS.find(s => s.id === templ || s.id === key)
   const side = /^(left|right)\./.exec(key)?.[1]
   const label = (def?.label ?? key).toLowerCase()
-  return { label: side ? `${side} ${label}` : label, unit: sigUnit(key, tempUnit) }
+  return side ? `${side} ${label}` : label
 }
 
 function fmtVal(v: number, unit: string): string {
@@ -93,15 +93,21 @@ function fmtVal(v: number, unit: string): string {
   return `${n}${unit}`
 }
 
-/** "ambient temp 72.3°F now, needs > 75°F" — live reading beside the threshold it's checked against, in the user's unit. */
+/**
+ * "ambient temp 72.3°F now, needs > 75°F" — live reading beside the threshold
+ * it's checked against, in the user's unit. A windowed sum or count threshold
+ * stays as stored (see aggValueToDisplay).
+ */
 export function conditionDetail(r: DiagRule, tempUnit: TempUnit = 'F'): string {
   const [t] = thresholds(r.conditions)
   if (!t) return 'no threshold'
-  const { label, unit } = signalMeta(t.signal, tempUnit)
+  const label = signalLabel(t.signal)
   const live = r.signals[t.signal]
-  const show = (v: number) => fmtVal(sigValueToDisplay(t.signal, v, tempUnit), unit)
-  const needs = `needs ${t.op} ${show(t.value)}${t.window ? ` (${t.window.lastMin}-min ${t.window.fn})` : ''}`
-  return `${label} ${live == null ? 'unavailable' : `${show(live)} now`}, ${needs}`
+  const fn = t.window?.fn
+  const threshold = fmtVal(aggValueToDisplay(t.signal, fn, t.value, tempUnit), aggUnit(t.signal, fn, tempUnit))
+  const reading = live == null ? 'unavailable' : `${fmtVal(aggValueToDisplay(t.signal, undefined, live, tempUnit), aggUnit(t.signal, undefined, tempUnit))} now`
+  const needs = `needs ${t.op} ${threshold}${t.window ? ` (${t.window.lastMin}-min ${t.window.fn})` : ''}`
+  return `${label} ${reading}, ${needs}`
 }
 
 // ── Strip ────────────────────────────────────────────────────────────────────

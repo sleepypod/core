@@ -18,8 +18,13 @@ import { BacktestPanel } from './BacktestPanel'
 import { CapZoneViz } from './CapZoneViz'
 import {
   AGGS,
+  aggUnit,
+  aggValueFromDisplay,
+  aggValueToDisplay,
   type BuilderRule,
   buildSentence,
+  clampFromDisplay,
+  clampToDisplay,
   DEFAULT_CLAMP,
   fmtClock,
   type IfSpec,
@@ -30,7 +35,6 @@ import {
   sigValueToDisplay,
   tempDeltaFromDisplay,
   tempDeltaToDisplay,
-  tempFromDisplay,
   tempToDisplay,
   type ThenSpec,
   toAST,
@@ -100,7 +104,8 @@ function WhenEditor({ rule, set, range }: { rule: BuilderRule, set: (r: BuilderR
             <span>of</span>
             <Select chip value={w.signal} options={numSignalOpts} onChange={v => setW({ signal: v })} />
             <Select chip value={w.op} options={['>', '≥', '<', '≤']} onChange={v => setW({ op: v as UiOp })} />
-            <NumberField value={sigValueToDisplay(w.signal, w.value, unit)} step={10} onChange={v => setW({ value: sigValueFromDisplay(w.signal, v, unit) })} width={92} />
+            <NumberField value={aggValueToDisplay(w.signal, w.agg, w.value, unit)} step={10} onChange={v => setW({ value: aggValueFromDisplay(w.signal, w.agg, v, unit) })} width={92} />
+            {aggUnit(w.signal, w.agg, unit) && <span className="font-mono text-fg-3">{aggUnit(w.signal, w.agg, unit)}</span>}
             <span>over the last</span>
             <NumberField value={w.window} step={5} suffix="minutes" onChange={v => setW({ window: Math.max(1, v) })} width={84} />
             {range && <span className="basis-full font-mono text-[11px] text-fg-3" data-testid="threshold-range">{range}</span>}
@@ -282,9 +287,9 @@ function ThenEditor({ rule, set, liveAmbient }: { rule: BuilderRule, set: (r: Bu
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-fg-2">
               <span>min</span>
-              <NumberField value={tempToDisplay(clamp[0], unit)} step={1} suffix={`°${unit}`} onChange={v => setA({ clamp: [tempFromDisplay(v, unit), clamp[1]] })} width={84} />
+              <NumberField value={clampToDisplay(clamp[0], unit)} step={1} suffix={`°${unit}`} onChange={v => setA({ clamp: [clampFromDisplay(v, unit), clamp[1]] })} width={84} />
               <span>max</span>
-              <NumberField value={tempToDisplay(clamp[1], unit)} step={1} suffix={`°${unit}`} onChange={v => setA({ clamp: [clamp[0], tempFromDisplay(v, unit)] })} width={84} />
+              <NumberField value={clampToDisplay(clamp[1], unit)} step={1} suffix={`°${unit}`} onChange={v => setA({ clamp: [clamp[0], clampFromDisplay(v, unit)] })} width={84} />
             </div>
           </div>
         </div>
@@ -356,12 +361,13 @@ export function RuleEditor({ automation, onClose, onSave, saving }: { automation
   // The compared value's recorded range, so the threshold isn't set out of reach.
   const hasThreshold = debounced.when.type === 'agg' || debounced.when.type === 'cond'
   const rangeSignal = 'signal' in debounced.when ? debounced.when.signal : ''
+  const rangeAgg = debounced.when.type === 'agg' ? debounced.when.agg : undefined
   const rangeQ = trpc.automations.backtestRange.useQuery(
     { nights: 5, rule: { side: ast.side, cooldownMin: ast.cooldownMin, trigger: ast.trigger, conditions: ast.conditions, actions: ast.actions } },
     { enabled: hasThreshold && nights.length > 0, placeholderData: prev => prev },
   )
   const range = hasThreshold && rangeQ.data && rangeQ.data.nights > 0 && rangeQ.data.low != null && rangeQ.data.peak != null
-    ? `last ${rangeQ.data.nights} night${rangeQ.data.nights === 1 ? '' : 's'}: ${fmtRange(sigValueToDisplay(rangeSignal, rangeQ.data.low, unit))}–${fmtRange(sigValueToDisplay(rangeSignal, rangeQ.data.peak, unit))}${sigUnit(rangeSignal, unit)}`
+    ? `last ${rangeQ.data.nights} night${rangeQ.data.nights === 1 ? '' : 's'}: ${fmtRange(aggValueToDisplay(rangeSignal, rangeAgg, rangeQ.data.low, unit))}–${fmtRange(aggValueToDisplay(rangeSignal, rangeAgg, rangeQ.data.peak, unit))}${aggUnit(rangeSignal, rangeAgg, unit)}`
     : null
 
   return (
@@ -427,6 +433,7 @@ export function RuleEditor({ automation, onClose, onSave, saving }: { automation
               nights={nights}
               nightId={nightId}
               onNight={setPicked}
+              agg={rangeAgg}
             />
           </Card>
           <div className="flex items-start gap-2 text-[12px] leading-relaxed text-fg-3">
