@@ -18,7 +18,10 @@ import { HoverMark, SegmentedControl, useHoverFraction } from '@/src/components/
 import { cn } from '@/lib/utils'
 import { Icon } from './icons'
 import { Card, SideBadge, Toggle } from './primitives'
-import { buildSentence, fromAST, SIGNALS } from './builderModel'
+import { buildSentence, fromAST, sigUnit, sigValueToDisplay } from './builderModel'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
+import type { TempUnit } from '@/src/lib/tempUtils'
+import { SIGNALS } from './builderModel'
 import {
   buildStrip, cadenceText, filterCounts, filterOf, groupLog, lastVerdict, missingTicks, thresholds, toMs,
   type EvalRun, type LogFilter, type LogGroup, type Strip, type TickKind,
@@ -77,12 +80,12 @@ function ruleMode(r: Pick<DiagRule, 'enabled' | 'dryRun'>): RuleMode {
   return r.dryRun ? 'dryrun' : 'live'
 }
 
-function signalMeta(key: string): { label: string, unit: string } {
+function signalMeta(key: string, tempUnit: TempUnit): { label: string, unit: string } {
   const templ = key.replace(/^(left|right)\./, '{side}.')
   const def = SIGNALS.find(s => s.id === templ || s.id === key)
   const side = /^(left|right)\./.exec(key)?.[1]
   const label = (def?.label ?? key).toLowerCase()
-  return { label: side ? `${side} ${label}` : label, unit: def?.unit ?? '' }
+  return { label: side ? `${side} ${label}` : label, unit: sigUnit(key, tempUnit) }
 }
 
 function fmtVal(v: number, unit: string): string {
@@ -90,14 +93,15 @@ function fmtVal(v: number, unit: string): string {
   return `${n}${unit}`
 }
 
-/** "ambient temp 72.3°F now, needs > 75°F" — live reading beside the threshold it's checked against. */
-function conditionDetail(r: DiagRule): string {
+/** "ambient temp 72.3°F now, needs > 75°F" — live reading beside the threshold it's checked against, in the user's unit. */
+export function conditionDetail(r: DiagRule, tempUnit: TempUnit = 'F'): string {
   const [t] = thresholds(r.conditions)
   if (!t) return 'no threshold'
-  const { label, unit } = signalMeta(t.signal)
+  const { label, unit } = signalMeta(t.signal, tempUnit)
   const live = r.signals[t.signal]
-  const needs = `needs ${t.op} ${fmtVal(t.value, unit)}${t.window ? ` (${t.window.lastMin}-min ${t.window.fn})` : ''}`
-  return `${label} ${live == null ? 'unavailable' : `${fmtVal(live, unit)} now`}, ${needs}`
+  const show = (v: number) => fmtVal(sigValueToDisplay(t.signal, v, tempUnit), unit)
+  const needs = `needs ${t.op} ${show(t.value)}${t.window ? ` (${t.window.lastMin}-min ${t.window.fn})` : ''}`
+  return `${label} ${live == null ? 'unavailable' : `${show(live)} now`}, ${needs}`
 }
 
 // ── Strip ────────────────────────────────────────────────────────────────────
@@ -362,7 +366,8 @@ function RuleDiagCard({ r, nowMs, startOfDayMs, globalEnabled, onMode }: {
     }
   }, [r.runs, r.trigger, nowMs, startOfDayMs, expectMissing])
 
-  const sentence = useMemo(() => buildSentence(fromAST(r), timeFormat), [r, timeFormat])
+  const { unit } = useTemperatureUnit()
+  const sentence = useMemo(() => buildSentence(fromAST(r), timeFormat, unit), [r, timeFormat, unit])
   const verdict = lastVerdict(derived.last)
   const lastMs = derived.last ? toMs(derived.last.t) : null
 
@@ -405,7 +410,7 @@ function RuleDiagCard({ r, nowMs, startOfDayMs, globalEnabled, onMode }: {
         <Stat
           label="Condition"
           value={verdict ?? '—'}
-          sub={conditionDetail(r)}
+          sub={conditionDetail(r, unit)}
           tone={verdict === 'true' ? 'ok' : verdict === 'error' ? 'danger' : 'muted'}
         />
         <Stat

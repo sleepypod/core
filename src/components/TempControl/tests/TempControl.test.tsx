@@ -38,9 +38,10 @@ describe('TempControl display', () => {
     expect(screen.getByText('84°F · bed —')).toBeTruthy()
   })
 
-  it('shows Celsius underneath while the offset stays in °F steps', () => {
+  it('counts the offset in °C steps from neutral when the unit is Celsius', () => {
+    // 76°F = 24.4°C, 2.2°C under the 80°F (26.7°C) neutral.
     render(<TempControl display="offset" targetF={76} bedF={null} unit="C" />)
-    expect(screen.getByTestId('temp-numeral').textContent).toBe('−4')
+    expect(screen.getByTestId('temp-numeral').textContent).toBe('−2')
     expect(screen.getByTestId('temp-numeral').nextElementSibling?.textContent).toMatch(/^2\d°C · bed —$/)
   })
 })

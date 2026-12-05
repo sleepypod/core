@@ -4,6 +4,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { trpc } from '@/src/utils/trpc'
 import { Card, InlineError, Skeleton } from '@/src/components/ds'
 import { RuleEditor } from './RuleEditor'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
 import { type BuilderRule, blankRule, fromAST, templateRule, toAST } from './builderModel'
 
 /**
@@ -16,6 +17,7 @@ export function RulePage({ id, template }: { id: string, template?: string }) {
   const pathname = usePathname()
   const lang = pathname?.split('/')[1] || 'en'
   const utils = trpc.useUtils()
+  const { unit } = useTemperatureUnit()
   const isNew = id === 'new'
   const numericId = Number(id)
   const validId = !isNew && Number.isInteger(numericId) && numericId > 0
@@ -46,7 +48,7 @@ export function RulePage({ id, template }: { id: string, template?: string }) {
     return <Card><InlineError>{ruleQ.error?.message ?? `Automation ${id} not found`}</InlineError></Card>
   }
 
-  const automation = row ? fromAST(row) : (templateRule(template) ?? blankRule())
+  const automation = row ? fromAST(row) : (templateRule(template, unit) ?? blankRule())
   const saveError = createM.error ?? updateM.error
 
   return (

@@ -9,7 +9,11 @@ import {
   printExpr,
   type RuleAST,
   sigLabel,
+  localizeTempText,
   sigUnit,
+  sigValueFromDisplay,
+  sigValueToDisplay,
+  templateRule,
   toAST,
 } from './builderModel'
 import type { Condition, Expr } from '@/src/automation/types'
@@ -406,5 +410,43 @@ describe('fromAST — edge cases', () => {
     expect(b.when.type).toBe('agg')
     expect(b.ifs).toContainEqual({ type: 'time', between: ['23:00', '06:00'] })
     expect(b.ifs).toContainEqual({ type: 'cond', signal: '{side}.heartRate', op: '<', value: 50 })
+  })
+})
+
+describe('Celsius display', () => {
+  it('converts temperature signals both ways and leaves the rest alone', () => {
+    expect(sigUnit('ambient.temperature', 'C')).toBe('°C')
+    expect(sigUnit('left.waterTemp', 'C')).toBe('°C')
+    expect(sigUnit('{side}.heartRate', 'C')).toBe('bpm')
+    expect(sigValueToDisplay('ambient.temperature', 77, 'C')).toBe(25)
+    expect(sigValueFromDisplay('ambient.temperature', 25, 'C')).toBe(77)
+    // Spreads are differences: they scale but take no 32° offset.
+    expect(sigValueToDisplay('{side}.surfaceTemp.spread', 9, 'C')).toBe(5)
+    expect(sigValueFromDisplay('{side}.surfaceTemp.spread', 5, 'C')).toBe(9)
+    expect(sigValueToDisplay('{side}.heartRate', 60, 'C')).toBe(60)
+    expect(sigValueToDisplay('ambient.temperature', 77, 'F')).toBe(77)
+  })
+
+  it('reads the sentence in °C', () => {
+    const b: BuilderRule = {
+      ...blankRule(),
+      side: 'left',
+      when: { type: 'cond', signal: 'ambient.temperature', op: '>', value: 77 },
+      ifs: [],
+      then: [{ action: 'setTemperature', delta: -9, clamp: [59, 86] }],
+      cooldown: 0,
+    }
+    const text = buildSentence(b, '12h', 'C').map(c => c.text).join('')
+    expect(text).toContain('rises above 25°C')
+    expect(text).toContain('lower temperature by 5°C')
+    expect(text).not.toContain('°F')
+    const expr = buildSentence({ ...b, then: [{ action: 'setTemperature', expr: 'ambient + 3', clamp: [59, 86] }] }, '12h', 'C').map(c => c.text).join('')
+    expect(expr).toContain('clamped 15–30°C')
+  })
+
+  it('localizes template copy and the name a template starts with', () => {
+    expect(localizeTempText('Hold room +3°F', 'C')).toBe('Hold room +1.7°C')
+    expect(localizeTempText('Hold room +3°F', 'F')).toBe('Hold room +3°F')
+    expect(templateRule('hold-room', 'C')?.name).toBe('Hold room +1.7°C')
   })
 })

@@ -2,6 +2,8 @@ import { requiredTemplate } from './builderFixtures'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RuleEditor } from '../RuleEditor'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C' }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value }) }))
 const mock = vi.hoisted(() => ({ query: vi.fn() }))
 vi.mock('@/src/utils/trpc', () => ({ trpc: {
   automations: {

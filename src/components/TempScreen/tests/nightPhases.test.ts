@@ -52,6 +52,9 @@ describe('Eight Sleep levels', () => {
     expect(formatForDisplay(77, 'F', 'degrees')).toBe('77°F')
     expect(formatForDisplay(77, 'C', 'degrees')).toBe('25°C')
     expect(formatForDisplay(77, 'F', 'offset')).toBe('−3')
+    // Celsius offsets count °C from the 26.7°C neutral: 77°F = 25°C.
+    expect(formatForDisplay(77, 'C', 'offset')).toBe('−2')
+    expect(formatForDisplay(86, 'C', 'offset')).toBe('+3')
     expect(formatForDisplay(88, 'F', 'level')).toBe('+2')
   })
 })

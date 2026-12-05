@@ -2,9 +2,10 @@
 
 import { useCallback, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { TEMP, tempFToOffset } from '@/src/lib/tempColors'
+import { TEMP } from '@/src/lib/tempColors'
 import { setpointFToDisplay, type TempUnit } from '@/src/lib/tempUtils'
 import { formatLevel } from '@/src/components/TempScreen/nightPhases'
+import { offsetLabel } from '@/src/components/TempScreen/tempScreenUtils'
 import type { TempDisplay } from '@/src/providers/PrefsProvider'
 
 const W = 280
@@ -46,10 +47,9 @@ function fraction(f: number) {
   return (clampF(f) - TEMP.MIN_F) / (TEMP.MAX_F - TEMP.MIN_F)
 }
 
-/** "+3" · "−4" · "0" — offset from 80°F in whole °F steps, as on the old dial. */
-export function formatOffset(f: number): string {
-  const o = tempFToOffset(Math.round(f))
-  return o > 0 ? `+${o}` : o < 0 ? `−${-o}` : '0'
+/** "+3" · "−4" · "0" — offset from the 80°F neutral in whole degrees of the user's unit, as on the old dial. */
+export function formatOffset(f: number, unit: TempUnit = 'F'): string {
+  return offsetLabel(f, unit)
 }
 
 export interface TempControlProps {
@@ -100,7 +100,7 @@ export function TempControl({
   const bedDisplay = bedF != null && Number.isFinite(bedF) ? Math.round(setpointFToDisplay(bedF, unit) ?? bedF) : null
   const delta = bedDisplay != null ? display - bedDisplay : null
   const offsetMode = displayMode !== 'degrees'
-  const relative = displayMode === 'level' ? formatLevel : formatOffset
+  const relative = (v: number) => (displayMode === 'level' ? formatLevel(v) : formatOffset(v, unit))
   const sub = offsetMode
     ? `${display}°${unit} · bed ${bedDisplay == null ? '—' : `${bedDisplay}°${unit}`}`
     : delta == null

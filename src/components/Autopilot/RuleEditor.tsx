@@ -9,6 +9,7 @@ import { useTimeFormat } from '@/src/providers/TimeFormatProvider'
 
 import { useEffect, useMemo, useState } from 'react'
 import { trpc } from '@/src/utils/trpc'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
 import { PageHeader } from '@/src/components/ds'
 import { cn } from '@/lib/utils'
 import { Icon, type IconName } from './icons'
@@ -25,6 +26,12 @@ import {
   parseExpr,
   SIGNALS,
   sigUnit,
+  sigValueFromDisplay,
+  sigValueToDisplay,
+  tempDeltaFromDisplay,
+  tempDeltaToDisplay,
+  tempFromDisplay,
+  tempToDisplay,
   type ThenSpec,
   toAST,
   UI_OPS,
@@ -41,7 +48,8 @@ const numSignalOpts = SIGNALS.map(s => ({ value: s.id, label: s.label, icon: s.i
 // ---------- live sentence preview ----------
 function SentencePreview({ rule }: { rule: BuilderRule }) {
   const timeFormat = useTimeFormat()
-  const chunks = buildSentence(rule, timeFormat)
+  const { unit } = useTemperatureUnit()
+  const chunks = buildSentence(rule, timeFormat, unit)
   return (
     <Card className="px-[18px] py-4" style={{ borderColor: 'color-mix(in srgb, var(--accent-cool) 35%, transparent)' }}>
       <div className="mb-2 flex items-center gap-2 text-cool">
@@ -66,6 +74,7 @@ const TimeField = ({ value, onChange }: { value: string, onChange: (v: string) =
 // ---------- WHEN ----------
 function WhenEditor({ rule, set, range }: { rule: BuilderRule, set: (r: BuilderRule) => void, range: string | null }) {
   const w = rule.when
+  const { unit } = useTemperatureUnit()
   const setW = (patch: Partial<WhenSpec>) => set({ ...rule, when: { ...w, ...patch } as WhenSpec })
   const types = [
     { value: 'agg', label: 'Aggregate' },
@@ -91,7 +100,7 @@ function WhenEditor({ rule, set, range }: { rule: BuilderRule, set: (r: BuilderR
             <span>of</span>
             <Select chip value={w.signal} options={numSignalOpts} onChange={v => setW({ signal: v })} />
             <Select chip value={w.op} options={['>', '≥', '<', '≤']} onChange={v => setW({ op: v as UiOp })} />
-            <NumberField value={w.value} step={10} onChange={v => setW({ value: v })} width={92} />
+            <NumberField value={sigValueToDisplay(w.signal, w.value, unit)} step={10} onChange={v => setW({ value: sigValueFromDisplay(w.signal, v, unit) })} width={92} />
             <span>over the last</span>
             <NumberField value={w.window} step={5} suffix="minutes" onChange={v => setW({ window: Math.max(1, v) })} width={84} />
             {range && <span className="basis-full font-mono text-[11px] text-fg-3" data-testid="threshold-range">{range}</span>}
@@ -101,8 +110,8 @@ function WhenEditor({ rule, set, range }: { rule: BuilderRule, set: (r: BuilderR
           <>
             <Select chip value={w.signal} options={numSignalOpts} onChange={v => setW({ signal: v })} />
             <Select chip value={w.op} options={[...UI_OPS]} onChange={v => setW({ op: v as UiOp })} />
-            <NumberField value={w.value} step={1} onChange={v => setW({ value: v })} width={92} />
-            <span className="font-mono text-fg-3">{sigUnit(w.signal)}</span>
+            <NumberField value={sigValueToDisplay(w.signal, w.value, unit)} step={1} onChange={v => setW({ value: sigValueFromDisplay(w.signal, v, unit) })} width={92} />
+            <span className="font-mono text-fg-3">{sigUnit(w.signal, unit)}</span>
             {range && <span className="font-mono text-[11px] text-fg-3" data-testid="threshold-range">{range}</span>}
           </>
         )}
@@ -128,6 +137,7 @@ function WhenEditor({ rule, set, range }: { rule: BuilderRule, set: (r: BuilderR
 // ---------- IF ----------
 function IfEditor({ rule, set }: { rule: BuilderRule, set: (r: BuilderRule) => void }) {
   const ifs = rule.ifs
+  const { unit } = useTemperatureUnit()
   const setIfs = (arr: IfSpec[]) => set({ ...rule, ifs: arr })
   const add = (kind: 'time' | 'cond') => {
     if (kind === 'time') setIfs([...ifs, { type: 'time', between: ['23:00', '06:00'] }])
@@ -157,7 +167,8 @@ function IfEditor({ rule, set }: { rule: BuilderRule, set: (r: BuilderRule) => v
                   <>
                     <Select chip value={c.signal} options={numSignalOpts} onChange={v => upd(i, { signal: v })} />
                     <Select chip value={c.op} options={[...UI_OPS]} onChange={v => upd(i, { op: v as UiOp })} />
-                    <NumberField value={c.value} step={1} onChange={v => upd(i, { value: v })} width={88} />
+                    <NumberField value={sigValueToDisplay(c.signal, c.value, unit)} step={1} onChange={v => upd(i, { value: sigValueFromDisplay(c.signal, v, unit) })} width={88} />
+                    {sigUnit(c.signal, unit) && <span className="font-mono text-[13px] text-fg-3">{sigUnit(c.signal, unit)}</span>}
                   </>
                 )}
             <button type="button" aria-label="Remove condition" onClick={() => del(i)} className="ml-auto text-fg-3 hover:text-danger"><Icon.X size={14} /></button>
@@ -181,6 +192,7 @@ function IfEditor({ rule, set }: { rule: BuilderRule, set: (r: BuilderRule) => v
 // ---------- THEN ----------
 function ThenEditor({ rule, set, liveAmbient }: { rule: BuilderRule, set: (r: BuilderRule) => void, liveAmbient: number | null }) {
   const a = rule.then[0]
+  const { unit } = useTemperatureUnit()
   const setA = (patch: Partial<ThenSpec>) => set({ ...rule, then: [{ ...a, ...patch } as ThenSpec, ...rule.then.slice(1)] })
   const isTemp = a.action === 'setTemperature'
   const isExpr = isTemp && a.expr != null
@@ -221,7 +233,7 @@ function ThenEditor({ rule, set, liveAmbient }: { rule: BuilderRule, set: (r: Bu
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-fg-2">
               <Select chip value={(a.delta ?? -2) < 0 ? 'lower' : 'raise'} options={['lower', 'raise']} onChange={v => setA({ delta: (v === 'lower' ? -1 : 1) * Math.abs(a.delta ?? 2) })} />
               <span>by</span>
-              <NumberField value={Math.abs(a.delta ?? 2)} step={1} suffix="°F" onChange={v => setA({ delta: ((a.delta ?? -2) < 0 ? -1 : 1) * Math.max(0, v) })} width={84} />
+              <NumberField value={tempDeltaToDisplay(Math.abs(a.delta ?? 2), unit)} step={1} suffix={`°${unit}`} onChange={v => setA({ delta: ((a.delta ?? -2) < 0 ? -1 : 1) * Math.max(0, tempDeltaFromDisplay(v, unit)) })} width={84} />
               <label className="ml-1 inline-flex items-center gap-2 text-[12px] text-fg-2">
                 <Toggle size="sm" label="Revert after" checked={!!a.revert} onChange={v => setA({ revert: v ? 20 : undefined })} />
                 revert after
@@ -239,8 +251,9 @@ function ThenEditor({ rule, set, liveAmbient }: { rule: BuilderRule, set: (r: Bu
                   <span className="whitespace-nowrap rounded-ctl border border-line-2 px-2 py-2 font-mono text-[12px] text-fg-2">
                     =
                     <span className="text-fg">
-                      {Math.round(exprEval)}
-                      °F
+                      {Math.round(tempToDisplay(exprEval, unit))}
+                      °
+                      {unit}
                     </span>
                     {' '}
                     now
@@ -254,7 +267,9 @@ function ThenEditor({ rule, set, liveAmbient }: { rule: BuilderRule, set: (r: Bu
                 <span className="font-mono text-fg-2">target</span>
                 ,
                 <span className="font-mono text-fg-2">current</span>
-                . Evaluated every tick.
+                . Evaluated every tick
+                {unit === 'C' ? ', in °F' : ''}
+                .
               </div>
             </div>
           )}
@@ -267,9 +282,9 @@ function ThenEditor({ rule, set, liveAmbient }: { rule: BuilderRule, set: (r: Bu
             </div>
             <div className="flex flex-wrap items-center gap-2 text-[13px] text-fg-2">
               <span>min</span>
-              <NumberField value={clamp[0]} step={1} suffix="°F" onChange={v => setA({ clamp: [v, clamp[1]] })} width={84} />
+              <NumberField value={tempToDisplay(clamp[0], unit)} step={1} suffix={`°${unit}`} onChange={v => setA({ clamp: [tempFromDisplay(v, unit), clamp[1]] })} width={84} />
               <span>max</span>
-              <NumberField value={clamp[1]} step={1} suffix="°F" onChange={v => setA({ clamp: [clamp[0], v] })} width={84} />
+              <NumberField value={tempToDisplay(clamp[1], unit)} step={1} suffix={`°${unit}`} onChange={v => setA({ clamp: [clamp[0], tempFromDisplay(v, unit)] })} width={84} />
             </div>
           </div>
         </div>
@@ -314,6 +329,8 @@ export function RuleEditor({ automation, onClose, onSave, saving }: { automation
   const resolvedPicked = picked != null && nights.some(n => n.sleepRecordId === picked) ? picked : null
   const nightId = resolvedPicked ?? nights[0]?.sleepRecordId ?? null
 
+  const { unit } = useTemperatureUnit()
+  // Rules are evaluated in °F; the editor converts at its inputs.
   const ambientQ = trpc.environment.getLatestBedTemp.useQuery({ unit: 'F' })
   const liveAmbient = ambientQ.data?.ambientTemp ?? null
 
@@ -338,12 +355,13 @@ export function RuleEditor({ automation, onClose, onSave, saving }: { automation
 
   // The compared value's recorded range, so the threshold isn't set out of reach.
   const hasThreshold = debounced.when.type === 'agg' || debounced.when.type === 'cond'
+  const rangeSignal = 'signal' in debounced.when ? debounced.when.signal : ''
   const rangeQ = trpc.automations.backtestRange.useQuery(
     { nights: 5, rule: { side: ast.side, cooldownMin: ast.cooldownMin, trigger: ast.trigger, conditions: ast.conditions, actions: ast.actions } },
     { enabled: hasThreshold && nights.length > 0, placeholderData: prev => prev },
   )
   const range = hasThreshold && rangeQ.data && rangeQ.data.nights > 0 && rangeQ.data.low != null && rangeQ.data.peak != null
-    ? `last ${rangeQ.data.nights} night${rangeQ.data.nights === 1 ? '' : 's'}: ${fmtRange(rangeQ.data.low)}–${fmtRange(rangeQ.data.peak)}`
+    ? `last ${rangeQ.data.nights} night${rangeQ.data.nights === 1 ? '' : 's'}: ${fmtRange(sigValueToDisplay(rangeSignal, rangeQ.data.low, unit))}–${fmtRange(sigValueToDisplay(rangeSignal, rangeQ.data.peak, unit))}${sigUnit(rangeSignal, unit)}`
     : null
 
   return (
