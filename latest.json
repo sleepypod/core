@@ -1,1 +1,1 @@
-{"date":"2026-11-28T16:45:38.483Z","sha":"1db52c3011e38e32f30ff0dbff0a62b2364078a0","run":46158876869,"score":96.79,"killed":1807,"survived":52,"noCov":3,"timeout":5,"compileError":740,"runtimeError":1,"total":2659}
+{"date":"2026-12-05T16:52:28.297Z","sha":"1db52c3011e38e32f30ff0dbff0a62b2364078a0","run":47535782534,"score":90.81,"killed":3210,"survived":275,"noCov":40,"timeout":10,"compileError":1294,"runtimeError":1,"total":4881}
