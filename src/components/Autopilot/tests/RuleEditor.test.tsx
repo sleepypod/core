@@ -2,6 +2,8 @@ import { requiredTemplate } from './builderFixtures'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RuleEditor } from '../RuleEditor'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C' }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value }) }))
 const mock = vi.hoisted(() => ({ query: vi.fn() }))
 vi.mock('@/src/utils/trpc', () => ({ trpc: {
   automations: {
@@ -70,3 +72,20 @@ it('switches action types and validates expression previews and numeric drafts',
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ then: [expect.objectContaining({ action: 'notify', message: 'Bed ready' })] }))
 }, 15_000)
+
+it('saves Celsius clamp edits as whole °F the server accepts', () => {
+  tempUnit.value = 'C'
+  try {
+    const onSave = vi.fn()
+    render(<RuleEditor automation={requiredTemplate('restless')} onSave={onSave} onClose={vi.fn()} />)
+    // Default clamp 60–75°F reads 16–24°C.
+    const min = screen.getAllByRole('textbox').find(el => (el as HTMLInputElement).value === '16') as HTMLInputElement
+    fireEvent.click(min.parentElement?.querySelector('button[aria-label="Increase"]') as HTMLElement)
+    expect(min.value).toBe('17')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ then: [expect.objectContaining({ clamp: [63, 75] })] }))
+  }
+  finally {
+    tempUnit.value = 'F'
+  }
+})

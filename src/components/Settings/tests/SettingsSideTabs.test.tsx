@@ -5,6 +5,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsScreen } from '../SettingsScreen'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C' }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value }) }))
 
 const mock = vi.hoisted(() => ({ query: '', data: undefined as unknown }))
 vi.mock('next/navigation', () => ({ usePathname: () => '/en/settings', useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(mock.query) }))
@@ -75,7 +77,7 @@ describe('Settings per-side tabs', () => {
     const idle = screen.getByRole('tablist', { name: 'Tap gestures side' })
     const ringing = screen.getByRole('tablist', { name: 'While an alarm is ringing side' })
     expect(screen.getAllByRole('tablist')).toHaveLength(2)
-    expect(screen.getByRole('button', { name: 'Double tap: Temperature +2°' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Double tap: Temperature +2°F' })).toBeTruthy()
 
     fireEvent.click(within(ringing).getByRole('tab', { name: 'Sam' }))
 
@@ -86,6 +88,6 @@ describe('Settings per-side tabs', () => {
 
     fireEvent.click(within(idle).getByRole('tab', { name: 'Alex' }))
     expect(selected(ringing)).toBe('Alex')
-    expect(screen.getByRole('button', { name: 'Double tap: Temperature +2°' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Double tap: Temperature +2°F' })).toBeTruthy()
   })
 })

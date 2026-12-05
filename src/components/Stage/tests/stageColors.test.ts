@@ -39,6 +39,7 @@ describe('formatting and drag', () => {
     expect(formatStageTemp(72, 'C', 'degrees')).toBe('22°')
     expect(formatStageTemp(83, 'F', 'offset')).toBe('+3')
     expect(formatStageTemp(77, 'F', 'offset')).toBe('−3')
+    expect(formatStageTemp(77, 'C', 'offset')).toBe('−2')
     expect(formatStageTemp(80, 'F', 'offset')).toBe('0')
     expect(formatStageTemp(88, 'F', 'level')).toBe('+2')
     expect(formatStageTemp(null, 'F', 'degrees')).toBe('—')
