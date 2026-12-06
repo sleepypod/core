@@ -356,6 +356,8 @@ Biometrics modules use [uv](https://docs.astral.sh/uv/) for Python environment m
 
 Each module has a `pyproject.toml` and `uv.lock`. The install script runs `uv sync` per module, which creates a `.venv` and installs locked dependencies.
 
+uv uses the firmware's `python3` when it is in range and imports `unittest`, `dataclasses`, `pyexpat` and `sqlite3` (the stdlib probe in `scripts/pod/capabilities`). Otherwise it is forced onto a uv-managed interpreter in `/opt/sleepypod/python`. `sp-update` rebuilds every module `.venv` on each run, so probe changes reach existing pods on their next update.
+
 ## File Locations
 
 - **Installation**: `/home/dac/sleepypod-core/`
@@ -377,6 +379,10 @@ Common issues:
 - Port 3000 already in use
 - Database initialization failed
 - Scheduler failing to start (check timezone in database)
+
+### Biometrics modules stuck in "activating"
+
+`sp-status` lists the modules as `activating` when they crash-loop. Check one with `journalctl -u sleepypod-piezo-processor -n 30`. A `ModuleNotFoundError` for a stdlib module (e.g. `No module named '_sqlite3'`) under `/usr/lib*/python3.*` means the venv was built on a stripped firmware Python. Run `sp-update` to rebuild the venvs; if the probe still passes on that interpreter, add the missing module to `_probe_python_stdlib_intact`.
 
 ### Web interface not accessible
 
