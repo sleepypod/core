@@ -16,7 +16,8 @@
 #                                   stdlib modules the biometrics modules
 #                                   import (directly or transitively). Pod 3
 #                                   firmware ships a Yocto-stripped Python
-#                                   3.9.9 with unittest + dataclasses removed,
+#                                   3.9.9 with unittest + dataclasses removed
+#                                   (and some 3.10 builds lack _sqlite3),
 #                                   so the version check passes but
 #                                   `numpy.testing → from unittest import …`
 #                                   crashes at module import. Install uses
@@ -68,10 +69,12 @@ _probe_python_stdlib_intact() {
   # `pyexpat` are all missing. numpy 2.x lazy-imports `numpy.testing`
   # → `from unittest import TestCase` on first attribute access, so any
   # module that uses numpy crashes at startup. The biometrics modules
-  # also `from dataclasses import dataclass`. Probe the modules we
-  # actually hit so install can route around the broken interpreter.
+  # also `from dataclasses import dataclass`. Some Python 3.10 firmware
+  # builds keep those but drop the `_sqlite3` extension, and every module
+  # does `import sqlite3` at startup. Probe the modules we actually hit
+  # so install can route around the broken interpreter.
   command -v python3 >/dev/null 2>&1 || { echo "false"; return; }
-  if python3 -c 'import unittest, dataclasses, pyexpat' 2>/dev/null; then
+  if python3 -c 'import unittest, dataclasses, pyexpat, sqlite3' 2>/dev/null; then
     echo "true"
   else
     echo "false"
