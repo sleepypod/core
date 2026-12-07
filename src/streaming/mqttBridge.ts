@@ -727,7 +727,8 @@ async function publishState(): Promise<void> {
   }
 
   // Null is published too, so a hash retained by an earlier process is replaced.
-  safePublish(topic('state', 'firmware'), JSON.stringify({ version: await getFirmwareVersion() }), RETAINED_QOS_0)
+  const firmwareVersion = await getFirmwareVersion()
+  safePublish(topic('state', 'firmware'), JSON.stringify({ version: firmwareVersion }), RETAINED_QOS_0)
 
   for (const side of ['left', 'right'] as const) {
     try {
