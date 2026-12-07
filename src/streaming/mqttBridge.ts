@@ -564,7 +564,23 @@ function publishHaDiscovery(): void {
       icon: 'mdi:bag-suitcase',
     })
     const presenceTopic = topic('state', side, 'presence')
+    // Without the level signal a still sleeper reads as not occupied, so an
+    // "off" then means nothing: the sensor goes unavailable instead, as the
+    // app shows "sensor n/a". Movement can still report the side occupied.
     entity('binary_sensor', `${side}_presence`, `${label} presence`, {
+      availability_topic: undefined,
+      payload_available: undefined,
+      payload_not_available: undefined,
+      availability: [
+        { topic: availability, payload_available: 'online', payload_not_available: 'offline' },
+        {
+          topic: presenceTopic,
+          value_template: '{{ \'online\' if value_json.available or value_json.occupied else \'offline\' }}',
+          payload_available: 'online',
+          payload_not_available: 'offline',
+        },
+      ],
+      availability_mode: 'all',
       state_topic: presenceTopic,
       value_template: '{{ \'on\' if value_json.occupied else \'off\' }}',
       payload_on: 'on',

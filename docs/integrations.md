@@ -165,7 +165,7 @@ Home Assistant discovery also adds:
 | Entity | Kind | Notes |
 |---|---|---|
 | **Left / Right away mode** | switch | Same as the away toggle in the app; the scheduled away window is in the attributes |
-| **Left / Right presence** | binary sensor (occupancy) | The occupancy the app and HomeKit show; `classification` and `available` are attributes. Refreshes every 30 s |
+| **Left / Right presence** | binary sensor (occupancy) | The occupancy the app and HomeKit show; `classification` and `available` are attributes. Unavailable, not off, while occupancy can't be sensed (`available` false: no fresh sensor frame or no calibration) and no movement was seen. Refreshes every 30 s |
 | **Priming** | binary sensor | On while the pod is priming |
 | **Prime** | button | Starts priming now (`cmd/start-priming`). Priming is loud; don't run it with someone in bed |
 | **Prime daily** | switch | Daily prime on or off. The pod also reboots an hour before a daily prime |
