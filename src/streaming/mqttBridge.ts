@@ -35,7 +35,7 @@
  *   <prefix>/<device-id>/cmd/start-priming           — JSON {} (or empty payload)
  *   <prefix>/<device-id>/cmd/set-away-mode           — JSON {side, awayMode}
  *   <prefix>/<device-id>/cmd/set-daily-prime         — JSON {primePodDaily?, primePodTime?} (HH:mm)
- *   <prefix>/<device-id>/cmd/set-daily-reboot        — JSON {rebootDaily}
+ *   <prefix>/<device-id>/cmd/set-daily-reboot        — JSON {rebootDaily?, rebootTime?} (HH:mm)
  *   <prefix>/<device-id>/cmd/reboot                  — JSON {} (an empty payload or a retained redelivery on connect is ignored)
  *
  * Commands route through the existing tRPC procedures via createCaller, so the
@@ -653,6 +653,15 @@ function publishHaDiscovery(): void {
     icon: 'mdi:restart',
     entity_category: 'config',
   })
+  entity('text', 'reboot_daily_time', 'Reboot daily time', {
+    state_topic: maintenanceTopic,
+    value_template: '{{ value_json.rebootTime }}',
+    command_topic: topic('cmd', 'set-daily-reboot'),
+    command_template: '{ "rebootTime": "{{ value }}" }',
+    pattern: '^([01]\\d|2[0-3]):[0-5]\\d$',
+    icon: 'mdi:clock-outline',
+    entity_category: 'config',
+  })
 
   entity('button', 'reboot', 'Reboot', {
     command_topic: topic('cmd', 'reboot'),
@@ -1026,7 +1035,10 @@ const dailyPrimeCommandSchema = z
   .object({ primePodDaily: z.boolean().optional(), primePodTime: timeStringSchema.optional() })
   .strict()
   .refine(v => v.primePodDaily !== undefined || v.primePodTime !== undefined, 'primePodDaily or primePodTime is required')
-const dailyRebootCommandSchema = z.object({ rebootDaily: z.boolean() }).strict()
+const dailyRebootCommandSchema = z
+  .object({ rebootDaily: z.boolean().optional(), rebootTime: timeStringSchema.optional() })
+  .strict()
+  .refine(v => v.rebootDaily !== undefined || v.rebootTime !== undefined, 'rebootDaily or rebootTime is required')
 
 async function handleCommand(verb: string, payload: CommandPayload, retained: boolean, empty: boolean): Promise<void> {
   // Each device branch hands the payload straight to the tRPC procedure — its

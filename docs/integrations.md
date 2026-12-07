@@ -143,7 +143,7 @@ both are on.
 | `<prefix>/<device-id>/cmd/start-priming` | broker → pod | `{}` |
 | `<prefix>/<device-id>/cmd/set-away-mode` | broker → pod | `{"side","awayMode"}` |
 | `<prefix>/<device-id>/cmd/set-daily-prime` | broker → pod | `{"primePodDaily?","primePodTime?"}` (at least one; time as `HH:mm`) |
-| `<prefix>/<device-id>/cmd/set-daily-reboot` | broker → pod | `{"rebootDaily"}` |
+| `<prefix>/<device-id>/cmd/set-daily-reboot` | broker → pod | `{"rebootDaily?","rebootTime?"}` (at least one; time as `HH:mm`) |
 | `<prefix>/<device-id>/cmd/reboot` | broker → pod | `{}` (reboots the pod now; an empty payload is ignored) |
 
 With Home Assistant discovery on, each side also gets a **Next alarm**
@@ -186,7 +186,8 @@ Home Assistant discovery also adds:
 | **Prime** | button | Starts priming now (`cmd/start-priming`). Priming is loud; don't run it with someone in bed |
 | **Prime daily** | switch | Daily prime on or off. The pod also reboots an hour before a daily prime |
 | **Prime daily time** | text | `HH:mm`, 24-hour, in the pod's timezone |
-| **Reboot daily** | switch | Daily reboot on or off; the reboot time is an attribute and is set in the app |
+| **Reboot daily** | switch | Daily reboot on or off; the reboot time is also an attribute |
+| **Reboot daily time** | text | `HH:mm`, 24-hour, in the pod's timezone. Takes effect at once; while Reboot daily is off it is only stored. Separate from the reboot an hour before a daily prime, which follows Prime daily time |
 | **Reboot** | button (restart) | Reboots the pod now (`cmd/reboot`). Heating, cooling and any running alarm or prime stop until the pod is back up |
 | **Version** | sensor (diagnostic) | The sleepypod release, or the commit of a branch build |
 | **Firmware** | sensor (diagnostic) | The pod firmware's build hash, as Settings → Device shows it. Unknown when the pod reports none |
