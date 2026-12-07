@@ -3064,7 +3064,6 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
 
     it.each([
       ['the button payload', '{}', undefined],
-      ['an empty payload', '', undefined],
       ['a payload with extra fields', '{"side":"left"}', { retain: false }],
     ])('reboot reboots the pod on %s', async (_label, body, packet) => {
       const fake = await connect(false)
@@ -3086,6 +3085,19 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       fake.emit('message', `sleepypod/${ID}/cmd/reboot`, Buffer.from('{}'), { retain: true })
 
       await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] ignoring reboot command redelivered as retained'))
+      expect(systemMock.reboot).not.toHaveBeenCalled()
+      warn.mockRestore()
+      await shutdownMqttBridge()
+    })
+
+    it('ignores a reboot with an empty payload, which is how a retained message is cleared', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const fake = await connect(false)
+      await settle(fake)
+
+      fake.emit('message', `sleepypod/${ID}/cmd/reboot`, Buffer.alloc(0), { retain: false })
+
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] ignoring reboot command with an empty payload'))
       expect(systemMock.reboot).not.toHaveBeenCalled()
       warn.mockRestore()
       await shutdownMqttBridge()

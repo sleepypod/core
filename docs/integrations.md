@@ -143,7 +143,7 @@ both are on.
 | `<prefix>/<device-id>/cmd/set-away-mode` | broker → pod | `{"side","awayMode"}` |
 | `<prefix>/<device-id>/cmd/set-daily-prime` | broker → pod | `{"primePodDaily?","primePodTime?"}` (at least one; time as `HH:mm`) |
 | `<prefix>/<device-id>/cmd/set-daily-reboot` | broker → pod | `{"rebootDaily"}` |
-| `<prefix>/<device-id>/cmd/reboot` | broker → pod | `{}` (reboots the pod now) |
+| `<prefix>/<device-id>/cmd/reboot` | broker → pod | `{}` (reboots the pod now; an empty payload is ignored) |
 
 With Home Assistant discovery on, each side also gets a **Next alarm**
 sensor (a timestamp: when that side's alarm next goes off, in the pod's
@@ -178,7 +178,8 @@ Home Assistant discovery also adds:
 A retained `cmd/reboot` that the broker redelivers when the bridge
 (re)connects is ignored, so a retained message cannot reboot the pod in a
 loop. A publish received while the bridge is connected reboots the pod once,
-whether or not it was flagged retain.
+whether or not it was flagged retain. An empty payload never reboots the pod, so
+clearing a retained `cmd/reboot` with a zero-length message is safe.
 
 The pod's firmware version is not published.
 

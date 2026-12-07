@@ -35,7 +35,7 @@
  *   <prefix>/<device-id>/cmd/set-away-mode           — JSON {side, awayMode}
  *   <prefix>/<device-id>/cmd/set-daily-prime         — JSON {primePodDaily?, primePodTime?} (HH:mm)
  *   <prefix>/<device-id>/cmd/set-daily-reboot        — JSON {rebootDaily}
- *   <prefix>/<device-id>/cmd/reboot                  — JSON {} (or empty payload; a retained redelivery on connect is ignored)
+ *   <prefix>/<device-id>/cmd/reboot                  — JSON {} (an empty payload or a retained redelivery on connect is ignored)
  *
  * Commands route through the existing tRPC procedures via createCaller, so the
  * Zod input schemas are the single source of truth for argument validation —
@@ -980,7 +980,7 @@ const dailyPrimeCommandSchema = z
   .refine(v => v.primePodDaily !== undefined || v.primePodTime !== undefined, 'primePodDaily or primePodTime is required')
 const dailyRebootCommandSchema = z.object({ rebootDaily: z.boolean() }).strict()
 
-async function handleCommand(verb: string, payload: CommandPayload, retained: boolean): Promise<void> {
+async function handleCommand(verb: string, payload: CommandPayload, retained: boolean, empty: boolean): Promise<void> {
   // Each device branch hands the payload straight to the tRPC procedure — its
   // Zod schema rejects malformed input. No client-side validation duplicated here.
   const caller = await getCaller()
@@ -1023,6 +1023,12 @@ async function handleCommand(verb: string, payload: CommandPayload, retained: bo
       // reboots once.
       if (retained) {
         console.warn('[mqtt] ignoring reboot command redelivered as retained')
+        return
+      }
+      // A zero-length publish is how a retained message is cleared; the
+      // broker forwards it to live subscribers, so it must not reboot.
+      if (empty) {
+        console.warn('[mqtt] ignoring reboot command with an empty payload')
         return
       }
       await caller.system.reboot({})
@@ -1175,7 +1181,7 @@ export async function startMqttBridge(): Promise<void> {
     if (!incomingTopic.startsWith(cmdPrefix)) return
     const verb = incomingTopic.slice(cmdPrefix.length)
     const parsed = parsePayload(payload)
-    void handleCommand(verb, parsed, packet?.retain === true).catch((err) => {
+    void handleCommand(verb, parsed, packet?.retain === true, payload.length === 0).catch((err) => {
       console.warn(`[mqtt] command ${verb} failed:`, err instanceof Error ? err.message : err)
     })
   })
