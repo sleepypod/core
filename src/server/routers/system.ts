@@ -19,7 +19,7 @@ import {
 import { getServerPerformance } from '@/src/lib/serverPerformance'
 import { getNatsSourceStats, getSensorFrameTimes, readNatsSubjectPrefix } from '@/src/streaming/piezoStream'
 import { isWanBlocked, setInternetAccess } from '@/src/hardware/internetAccess'
-import { getJobManager } from '@/src/scheduler'
+import { rebootSystem } from '@/src/hardware/systemReboot'
 
 const execFileAsync = promisify(execFile)
 
@@ -357,25 +357,15 @@ export const systemRouter = router({
       triggered: z.boolean(),
       message: z.string(),
     }))
-    .mutation(async () => {
-      try {
-        const jobManager = await getJobManager()
-        setTimeout(() => {
-          // executeReboot logs its own failure.
-          jobManager.executeReboot().catch(() => {})
-        }, REBOOT_DELAY_MS)
+    .mutation(() => {
+      setTimeout(() => {
+        // rebootSystem logs its own failure.
+        rebootSystem().catch(() => {})
+      }, REBOOT_DELAY_MS)
 
-        return {
-          triggered: true,
-          message: 'Reboot started. The pod will be unavailable — poll for reconnection.',
-        }
-      }
-      catch (error) {
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: `Failed to trigger reboot: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          cause: error,
-        })
+      return {
+        triggered: true,
+        message: 'Reboot started. The pod will be unavailable — poll for reconnection.',
       }
     }),
 

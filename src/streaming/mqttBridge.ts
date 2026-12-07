@@ -35,7 +35,7 @@
  *   <prefix>/<device-id>/cmd/set-away-mode           — JSON {side, awayMode}
  *   <prefix>/<device-id>/cmd/set-daily-prime         — JSON {primePodDaily?, primePodTime?} (HH:mm)
  *   <prefix>/<device-id>/cmd/set-daily-reboot        — JSON {rebootDaily}
- *   <prefix>/<device-id>/cmd/reboot                  — JSON {} (or empty payload; ignored when retained)
+ *   <prefix>/<device-id>/cmd/reboot                  — JSON {} (or empty payload; a retained redelivery on connect is ignored)
  *
  * Commands route through the existing tRPC procedures via createCaller, so the
  * Zod input schemas are the single source of truth for argument validation —
@@ -1000,10 +1000,13 @@ async function handleCommand(verb: string, payload: CommandPayload, retained: bo
       await publishSettings()
       return
     case 'reboot':
-      // The broker redelivers a retained message on every connect, so a
-      // retained reboot would reboot the pod each time it came back up.
+      // The broker redelivers a retained message each time the bridge
+      // (re)connects and subscribes, flagged retain, so acting on it would
+      // reboot the pod every time it came back up. A publish that arrives
+      // while connected is not flagged, even if sent with retain, and
+      // reboots once.
       if (retained) {
-        console.warn('[mqtt] ignoring retained reboot command')
+        console.warn('[mqtt] ignoring reboot command redelivered as retained')
         return
       }
       await caller.system.reboot({})

@@ -3057,14 +3057,14 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       await shutdownMqttBridge()
     })
 
-    it('ignores a retained reboot, which the broker would redeliver on every connect', async () => {
+    it('ignores a reboot the broker redelivers as retained on (re)connect', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       const fake = await connect(false)
       await settle(fake)
 
       fake.emit('message', `sleepypod/${ID}/cmd/reboot`, Buffer.from('{}'), { retain: true })
 
-      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] ignoring retained reboot command'))
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] ignoring reboot command redelivered as retained'))
       expect(systemMock.reboot).not.toHaveBeenCalled()
       warn.mockRestore()
       await shutdownMqttBridge()

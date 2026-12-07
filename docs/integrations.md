@@ -143,7 +143,7 @@ both are on.
 | `<prefix>/<device-id>/cmd/set-away-mode` | broker → pod | `{"side","awayMode"}` |
 | `<prefix>/<device-id>/cmd/set-daily-prime` | broker → pod | `{"primePodDaily?","primePodTime?"}` (at least one; time as `HH:mm`) |
 | `<prefix>/<device-id>/cmd/set-daily-reboot` | broker → pod | `{"rebootDaily"}` |
-| `<prefix>/<device-id>/cmd/reboot` | broker → pod | `{}` (reboots the pod now; ignored when retained) |
+| `<prefix>/<device-id>/cmd/reboot` | broker → pod | `{}` (reboots the pod now) |
 
 With Home Assistant discovery on, each side also gets a **Next alarm**
 sensor (a timestamp: when that side's alarm next goes off, in the pod's
@@ -174,6 +174,11 @@ Home Assistant discovery also adds:
 | **Reboot daily** | switch | Daily reboot on or off; the reboot time is an attribute and is set in the app |
 | **Reboot** | button (restart) | Reboots the pod now (`cmd/reboot`). Heating, cooling and any running alarm or prime stop until the pod is back up |
 | **Version** | sensor (diagnostic) | The sleepypod release, or the commit of a branch build |
+
+A retained `cmd/reboot` that the broker redelivers when the bridge
+(re)connects is ignored, so a retained message cannot reboot the pod in a
+loop. A publish received while the bridge is connected reboots the pod once,
+whether or not it was flagged retain.
 
 The pod's firmware version is not published.
 
