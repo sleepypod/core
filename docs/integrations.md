@@ -167,9 +167,12 @@ uses **Left** / **Right**, and so do both sides when they share a name
 (ignoring case), so the two stay distinguishable. The pump sensors always use
 **Left** / **Right**: they describe a part of the pod, not a person. Rename a
 side in the app and Home Assistant picks up the new names within 30 s, with no
-restart. Only the display name changes: unique IDs, entity IDs and topics stay
-keyed on `left` / `right`, so automations keep working and no duplicate
-entities appear. A name you set yourself in Home Assistant is kept.
+restart. A rename changes only the display name: unique IDs and topics stay
+keyed on `left` / `right`, and entities Home Assistant already knows keep
+their entity IDs, so automations keep working and no duplicate entities
+appear. On a fresh install Home Assistant derives the entity IDs from the
+names current at first discovery (say `..._jon_presence`); later renames
+don't change them. A name you set yourself in Home Assistant is kept.
 
 Home Assistant discovery also adds:
 

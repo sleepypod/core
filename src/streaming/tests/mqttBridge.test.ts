@@ -2846,6 +2846,44 @@ describe('mqttBridge — per-side entities named after the side', () => {
     }
   })
 
+  it('retries a rename whose discovery publish failed, then stops once it is sent', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      dbMock.state.tableRows.set(sideSettings, [side('Jon'), side('Heidi', 'right')])
+      const fake = await connect()
+      await vi.advanceTimersByTimeAsync(0)
+      const failing = `homeassistant/binary_sensor/${ID}/left_presence/config`
+      let busy = true
+      fake.publish.mockImplementation((t: string, _payload: any, _opts: any, cb?: (err?: Error | null) => void) => {
+        cb?.(busy && t === failing ? new Error('broker busy') : null)
+        return fake
+      })
+
+      dbMock.state.tableRows.set(sideSettings, [side('Jonathan'), side('Heidi', 'right')])
+      fake.publish.mockClear()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(discovery(fake).get(failing)?.name).toBe('Jonathan presence')
+      expect(bridgeState.discoveryStale).toBe(true)
+
+      busy = false
+      fake.publish.mockClear()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(discovery(fake).get(failing)?.name).toBe('Jonathan presence')
+      expect(bridgeState.discoveryStale).toBe(false)
+
+      fake.publish.mockClear()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(fake.publish).toHaveBeenCalled()
+      expect(discovery(fake).size).toBe(0)
+      await shutdownMqttBridge()
+    }
+    finally {
+      warn.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
   it('goes back to Left / Right when a rename makes both sides the same', async () => {
     dbMock.state.tableRows.set(sideSettings, [side('Jon'), side('Heidi', 'right')])
     const fake = await connect()

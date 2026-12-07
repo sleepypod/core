@@ -198,6 +198,8 @@ interface BridgeState {
   ringingWanted: Record<'left' | 'right', boolean | null>
   /** Side names the last discovery publish used for per-side entity names. */
   sideLabels: SideLabels
+  /** A discovery config of the last publish wasn't sent, so it is due again. */
+  discoveryStale: boolean
 }
 
 const state: BridgeState = {
@@ -213,6 +215,7 @@ const state: BridgeState = {
   ringingInFlight: { left: null, right: null },
   ringingWanted: { left: null, right: null },
   sideLabels: DEFAULT_SIDE_LABELS,
+  discoveryStale: false,
 }
 
 export interface BridgeStatus {
@@ -307,7 +310,11 @@ function resolveSideLabels(rows: Array<{ side: string, name?: string | null }>):
 }
 
 function publishHaDiscovery(): void {
+  state.discoveryStale = false
   if (!state.resolved?.haDiscovery) return
+  const publishConfig = (t: string, payload: string, opts: IClientPublishOptions) => safePublish(t, payload, opts, (sent) => {
+    if (!sent) state.discoveryStale = true
+  })
   const id = deviceId()
   const dev = haDevice()
   const availability = topic('availability')
@@ -353,17 +360,17 @@ function publishHaDiscovery(): void {
     return cfg
   }
 
-  safePublish(
+  publishConfig(
     `${haPrefix}/climate/${id}/left/config`,
     JSON.stringify(climate('left')),
     RETAINED_QOS_0,
   )
-  safePublish(
+  publishConfig(
     `${haPrefix}/climate/${id}/right/config`,
     JSON.stringify(climate('right')),
     RETAINED_QOS_0,
   )
-  safePublish(
+  publishConfig(
     `${haPrefix}/sensor/${id}/water_level/config`,
     JSON.stringify(sensor('water_level', 'Water level', topic('state', 'water-level'), '{{ value_json.level }}')),
     RETAINED_QOS_0,
@@ -380,7 +387,7 @@ function publishHaDiscovery(): void {
     '°C',
   )
   ambientTemp.device_class = 'temperature'
-  safePublish(
+  publishConfig(
     `${haPrefix}/sensor/${id}/ambient_temperature/config`,
     JSON.stringify(ambientTemp),
     RETAINED_QOS_0,
@@ -393,7 +400,7 @@ function publishHaDiscovery(): void {
     '%',
   )
   ambientHumidity.device_class = 'humidity'
-  safePublish(
+  publishConfig(
     `${haPrefix}/sensor/${id}/ambient_humidity/config`,
     JSON.stringify(ambientHumidity),
     RETAINED_QOS_0,
@@ -415,7 +422,7 @@ function publishHaDiscovery(): void {
       '{{ value_json.rpm }}',
       'rpm',
     )
-    safePublish(
+    publishConfig(
       `${haPrefix}/sensor/${id}/pump_${side}_rpm/config`,
       JSON.stringify(pumpRpm),
       RETAINED_QOS_0,
@@ -428,12 +435,12 @@ function publishHaDiscovery(): void {
       '°C',
     )
     pumpLoop.device_class = 'temperature'
-    safePublish(
+    publishConfig(
       `${haPrefix}/sensor/${id}/pump_${side}_loop_temp/config`,
       JSON.stringify(pumpLoop),
       RETAINED_QOS_0,
     )
-    safePublish(
+    publishConfig(
       `${haPrefix}/binary_sensor/${id}/pump_${side}_stall/config`,
       JSON.stringify({
         name: `${side === 'left' ? 'Left' : 'Right'} pump stall`,
@@ -449,7 +456,7 @@ function publishHaDiscovery(): void {
       }),
       RETAINED_QOS_0,
     )
-    safePublish(
+    publishConfig(
       `${haPrefix}/binary_sensor/${id}/pump_${side}_clog/config`,
       JSON.stringify({
         name: `${side === 'left' ? 'Left' : 'Right'} pump clog detected`,
@@ -468,19 +475,19 @@ function publishHaDiscovery(): void {
   }
 
   for (const side of ['left', 'right'] as const) {
-    safePublish(
+    publishConfig(
       `${haPrefix}/sensor/${id}/${side}_heart_rate/config`,
       JSON.stringify(sensor(`${side}_heart_rate`, `${state.sideLabels[side]} heart rate`,
         topic('state', 'biometrics', side), '{{ value_json.heartRate }}', 'bpm')),
       RETAINED_QOS_0,
     )
-    safePublish(
+    publishConfig(
       `${haPrefix}/sensor/${id}/${side}_breathing_rate/config`,
       JSON.stringify(sensor(`${side}_breathing_rate`, `${state.sideLabels[side]} breathing rate`,
         topic('state', 'biometrics', side), '{{ value_json.breathingRate }}', 'br/min')),
       RETAINED_QOS_0,
     )
-    safePublish(
+    publishConfig(
       `${haPrefix}/sensor/${id}/${side}_hrv/config`,
       JSON.stringify(sensor(`${side}_hrv`, `${state.sideLabels[side]} HRV`,
         topic('state', 'biometrics', side), '{{ value_json.hrv }}', 'ms')),
@@ -494,7 +501,7 @@ function publishHaDiscovery(): void {
   for (const side of ['left', 'right'] as const) {
     const label = state.sideLabels[side]
     const alarmTopic = topic('state', side, 'alarm')
-    safePublish(
+    publishConfig(
       `${haPrefix}/sensor/${id}/${side}_next_alarm/config`,
       JSON.stringify({
         name: `${label} next alarm`,
@@ -512,7 +519,7 @@ function publishHaDiscovery(): void {
       }),
       RETAINED_QOS_0,
     )
-    safePublish(
+    publishConfig(
       `${haPrefix}/binary_sensor/${id}/${side}_alarm_ringing/config`,
       JSON.stringify({
         name: `${label} alarm ringing`,
@@ -529,7 +536,7 @@ function publishHaDiscovery(): void {
       }),
       RETAINED_QOS_0,
     )
-    const button = (key: string, name: string, verb: string, icon: string) => safePublish(
+    const button = (key: string, name: string, verb: string, icon: string) => publishConfig(
       `${haPrefix}/button/${id}/${side}_${key}/config`,
       JSON.stringify({
         name: `${label} ${name}`,
@@ -551,7 +558,7 @@ function publishHaDiscovery(): void {
   // Away mode, presence, priming, the daily prime and reboot, and the
   // sleepypod version. A switch's commands are JSON, so its state is read
   // as ON / OFF from the state topic instead of echoing the command.
-  const entity = (component: string, objectId: string, name: string, cfg: Record<string, unknown>) => safePublish(
+  const entity = (component: string, objectId: string, name: string, cfg: Record<string, unknown>) => publishConfig(
     `${haPrefix}/${component}/${id}/${objectId}/config`,
     JSON.stringify({
       name,
@@ -860,9 +867,10 @@ async function publishSettings(): Promise<void> {
     }), RETAINED_QOS_0)
   }
   // A side renamed in the app: republish discovery so Home Assistant shows
-  // the new name without waiting for a restart.
+  // the new name without waiting for a restart. A publish that failed is
+  // retried here too, or the old name would stay until the next rename.
   const labels = resolveSideLabels(sides)
-  if (labels.left !== state.sideLabels.left || labels.right !== state.sideLabels.right) {
+  if (state.discoveryStale || labels.left !== state.sideLabels.left || labels.right !== state.sideLabels.right) {
     state.sideLabels = labels
     publishHaDiscovery()
   }
