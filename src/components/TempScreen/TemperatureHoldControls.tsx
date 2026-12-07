@@ -6,7 +6,7 @@ import { CalendarDays, Hand, ShieldAlert, Sparkles, Timer } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
-import { SelectValue } from '@/src/components/ds'
+import { SelectValue, Toggle } from '@/src/components/ds'
 import { trpc } from '@/src/utils/trpc'
 import type { Side } from '@/src/hardware/types'
 import type { TemperatureControlStatus } from '@/src/temperature/controller'
@@ -26,9 +26,17 @@ export function ownershipLabel(control: TemperatureControlStatus, timeFormat: Ti
     case 'schedule': return { icon: CalendarDays, text: 'On schedule' }
     case 'autopilot': return { icon: Sparkles, text: 'Autopilot' }
     case 'run-once': return { icon: Timer, text: 'Run-once session' }
-    case 'manual': return {
-      icon: Hand,
-      text: control.holdUntil != null ? `Manual hold · until ${formatClock(control.holdUntil, timeFormat)}` : 'Manual hold',
+    case 'manual': {
+      if (control.holdUntil == null) return { icon: Hand, text: 'Manual hold' }
+      // A hardware cutoff no later than the hold means the side powers off
+      // instead of handing back to the schedule, so say that.
+      const offAt = control.powerOffAt != null && control.powerOffAt <= control.holdUntil ? control.powerOffAt : null
+      return {
+        icon: Hand,
+        text: offAt != null
+          ? `Manual hold · off at ${formatClock(offAt, timeFormat)}`
+          : `Manual hold · until ${formatClock(control.holdUntil, timeFormat)}`,
+      }
     }
     default: return { icon: Hand, text: 'Manual' }
   }
@@ -83,21 +91,38 @@ export function HoldStatus({ side, control, prefix, onResumed, disabled = false 
   )
 }
 
-/** "Hold after adjustment" row — duration applied to the next manual change. */
-export function HoldDurationRow({ holdMinutes, onDurationChange }: {
+/**
+ * "Hold after adjustment" rows — both apply to the next manual change. The
+ * hold only outranks schedules and Autopilot; "Turn off when hold ends" also
+ * powers the side off at that time instead of leaving it running.
+ */
+export function HoldDurationRow({ holdMinutes, onDurationChange, offWhenHoldEnds, onOffWhenHoldEndsChange }: {
   holdMinutes: number
   onDurationChange: (minutes: number) => void
+  offWhenHoldEnds: boolean
+  onOffWhenHoldEndsChange: (on: boolean) => void
 }) {
   return (
-    <div className="mt-auto flex items-center gap-3 border-t border-line pt-3 text-sm text-fg-2 min-[900px]:text-[13px]">
-      Hold after adjustment
-      <SelectValue
-        className="ml-auto"
-        label="Temperature hold duration"
-        value={holdMinutes}
-        options={HOLD_OPTIONS}
-        onChange={v => onDurationChange(v)}
-      />
+    <div className="mt-auto flex flex-col gap-2.5 border-t border-line pt-3 text-sm text-fg-2 min-[900px]:text-[13px]">
+      <div className="flex items-center gap-3">
+        Hold after adjustment
+        <SelectValue
+          className="ml-auto"
+          label="Temperature hold duration"
+          value={holdMinutes}
+          options={HOLD_OPTIONS}
+          onChange={v => onDurationChange(v)}
+        />
+      </div>
+      <div className="flex items-center gap-3">
+        Turn off when hold ends
+        <Toggle
+          className="ml-auto"
+          label="Turn off when hold ends"
+          on={offWhenHoldEnds}
+          onChange={onOffWhenHoldEndsChange}
+        />
+      </div>
     </div>
   )
 }

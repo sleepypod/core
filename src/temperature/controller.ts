@@ -30,6 +30,8 @@ export interface TemperatureControlStatus {
   requestId: string | null
   targetTemperature: number | null
   holdUntil: number | null
+  /** Epoch ms at which a bounded hardware duration powers the side off; null when open-ended or off. */
+  powerOffAt: number | null
   blocked: 'safety' | 'off' | null
 }
 
@@ -118,6 +120,7 @@ export class TemperatureController {
       requestId: selected?.id ?? null,
       targetTemperature: selected?.temperature ?? null,
       holdUntil: hold && isLiveRequest(hold, now) ? hold.expiresAt : null,
+      powerOffAt: this.isPowered(side) ? this.hardwareDeadline(side, selected) : null,
       blocked: this.deps.isBlocked(side) ? 'safety' : this.isPowered(side) ? null : 'off',
     }
   }

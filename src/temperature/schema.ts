@@ -5,6 +5,7 @@ export const temperatureControlStatusSchema = z.object({
   requestId: z.string().nullable(),
   targetTemperature: z.number().nullable(),
   holdUntil: z.number().nullable(),
+  powerOffAt: z.number().nullable(),
   blocked: z.enum(['safety', 'off']).nullable(),
 })
 

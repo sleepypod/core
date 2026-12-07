@@ -46,6 +46,8 @@ export interface StagePanelProps {
   onStep: (delta: number) => void
   holdMinutes: number
   onHoldChange: (minutes: number) => void
+  offWhenHoldEnds: boolean
+  onOffWhenHoldEndsChange: (on: boolean) => void
   stepper: {
     tab: StepperTab
     onTabChange: (tab: StepperTab) => void
@@ -72,7 +74,7 @@ const STAGE_TOGGLE = {
  */
 export function StagePanel({
   open, side, name, scope, isOn, paused = false, powerDisabled, onPower, away, onAwayToggle, awayDisabled, onClose, status, control, onResumed,
-  controlStyle, display, unit, targetF, bedF, stepDisabled, onPreview, onCommit, onStep, holdMinutes, onHoldChange, stepper,
+  controlStyle, display, unit, targetF, bedF, stepDisabled, onPreview, onCommit, onStep, holdMinutes, onHoldChange, offWhenHoldEnds, onOffWhenHoldEndsChange, stepper,
 }: StagePanelProps) {
   const isStepper = controlStyle === 'stepper'
   // The ownership line already reads "Off" for a side that's switched off.
@@ -168,7 +170,7 @@ export function StagePanel({
           </div>
         )}
 
-        <HoldDurationRow holdMinutes={holdMinutes} onDurationChange={onHoldChange} />
+        <HoldDurationRow holdMinutes={holdMinutes} onDurationChange={onHoldChange} offWhenHoldEnds={offWhenHoldEnds} onOffWhenHoldEndsChange={onOffWhenHoldEndsChange} />
       </div>
     </aside>
   )
