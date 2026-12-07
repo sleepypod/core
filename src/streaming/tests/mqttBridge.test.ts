@@ -2194,8 +2194,8 @@ describe('mqttBridge — HA discovery payload contents (mutation coverage)', () 
     }
 
     // The #960 entities have their own exact assertions in the last describe block.
-    const later = /\/((left|right)_(away_mode|presence)|priming|prime|prime_daily|prime_daily_time|reboot_daily|reboot|version|firmware)\/config$/
-    expect(Object.keys(got).filter(t => later.test(t))).toHaveLength(12)
+    const later = /\/((left|right)_(away_mode|presence)|priming|prime|prime_daily|prime_daily_time|reboot_daily|reboot_daily_time|reboot|version|firmware)\/config$/
+    expect(Object.keys(got).filter(t => later.test(t))).toHaveLength(13)
     expect(Object.fromEntries(Object.entries(got).filter(([t]) => !later.test(t)))).toEqual(expected)
     await shutdownMqttBridge()
   })
@@ -3076,6 +3076,26 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       })
     })
 
+    it('publishes the daily reboot time as a text box that only takes HH:mm', () => {
+      const time = configs.get(`homeassistant/text/${ID}/reboot_daily_time/config`)
+      expect(time).toEqual({
+        ...BASE,
+        name: 'Reboot daily time',
+        unique_id: `${ID}_reboot_daily_time`,
+        state_topic: `sleepypod/${ID}/state/maintenance`,
+        value_template: '{{ value_json.rebootTime }}',
+        command_topic: `sleepypod/${ID}/cmd/set-daily-reboot`,
+        command_template: '{ "rebootTime": "{{ value }}" }',
+        pattern: '^([01]\\d|2[0-3]):[0-5]\\d$',
+        icon: 'mdi:clock-outline',
+        entity_category: 'config',
+      })
+      const pattern = new RegExp(time?.pattern as string)
+      expect(pattern.test('03:00')).toBe(true)
+      expect(pattern.test('25:99')).toBe(false)
+      expect(pattern.test('3:00')).toBe(false)
+    })
+
     it('publishes the version as a diagnostic sensor', () => {
       expect(configs.get(`homeassistant/sensor/${ID}/version/config`)).toEqual({
         ...BASE,
@@ -3245,14 +3265,19 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       await shutdownMqttBridge()
     })
 
-    it('set-daily-reboot switches the daily reboot', async () => {
+    it('set-daily-reboot takes the switch, the time, or both', async () => {
       const fake = await connect(false)
       await settle(fake)
+      const cmd = `sleepypod/${ID}/cmd/set-daily-reboot`
 
-      fake.emit('message', `sleepypod/${ID}/cmd/set-daily-reboot`, Buffer.from('{"rebootDaily":true}'))
+      fake.emit('message', cmd, Buffer.from('{"rebootDaily":true}'))
+      await vi.waitFor(() => expect(settingsMock.updateDevice).toHaveBeenLastCalledWith({ rebootDaily: true }))
+      fake.emit('message', cmd, Buffer.from('{ "rebootTime": "04:30" }'))
+      await vi.waitFor(() => expect(settingsMock.updateDevice).toHaveBeenLastCalledWith({ rebootTime: '04:30' }))
+      fake.emit('message', cmd, Buffer.from('{"rebootDaily":false,"rebootTime":"23:59"}'))
+      await vi.waitFor(() => expect(settingsMock.updateDevice).toHaveBeenLastCalledWith({ rebootDaily: false, rebootTime: '23:59' }))
 
-      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/maintenance`)).toHaveLength(1))
-      expect(settingsMock.updateDevice).toHaveBeenCalledExactlyOnceWith({ rebootDaily: true })
+      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/maintenance`)).toHaveLength(3))
       await shutdownMqttBridge()
     })
 
@@ -3271,7 +3296,11 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       ['set-daily-prime', '{"primePodDaily":true,"homekitEnabled":true}'],
       ['set-daily-reboot', '{}'],
       ['set-daily-reboot', '{"rebootDaily":"yes"}'],
-      ['set-daily-reboot', '{"rebootDaily":true,"rebootTime":"04:00"}'],
+      ['set-daily-reboot', ''],
+      ['set-daily-reboot', '{"rebootTime":"25:99"}'],
+      ['set-daily-reboot', '{"rebootTime":"4:00"}'],
+      ['set-daily-reboot', '{"rebootDaily":true,"primePodDaily":true}'],
+      ['set-daily-reboot', '{"rebootTime":"04:00","homekitEnabled":true}'],
       ['set-daily-reboot', '[true]'],
     ])('rejects %s %s without touching settings', async (verb, body) => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
