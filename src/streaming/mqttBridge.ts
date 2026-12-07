@@ -22,12 +22,19 @@
  *   <prefix>/<device-id>/state/environment/ambient   — ambient temp (°C) + humidity (%)
  *   <prefix>/<device-id>/state/<side>/alarm          — next alarm (ISO time, set time, day,
  *                                                      wake window), snooze and ringing state
+ *   <prefix>/<device-id>/state/<side>/away           — away mode and its scheduled window
+ *   <prefix>/<device-id>/state/<side>/presence       — bed occupancy (occupied, classification)
+ *   <prefix>/<device-id>/state/maintenance           — daily prime (on/off, time) and daily reboot
+ *   <prefix>/<device-id>/state/version               — sleepypod build (version, branch, commit)
  *   <prefix>/<device-id>/cmd/set-temperature         — JSON {side, temperature, duration?}
  *   <prefix>/<device-id>/cmd/set-power               — JSON {side, powered, temperature?}
  *   <prefix>/<device-id>/cmd/set-alarm               — JSON {side, vibrationIntensity, vibrationPattern, duration}
  *   <prefix>/<device-id>/cmd/clear-alarm             — JSON {side} (stops a ringing alarm)
  *   <prefix>/<device-id>/cmd/snooze-alarm            — JSON {side, duration?}
  *   <prefix>/<device-id>/cmd/start-priming           — JSON {} (or empty payload)
+ *   <prefix>/<device-id>/cmd/set-away-mode           — JSON {side, awayMode}
+ *   <prefix>/<device-id>/cmd/set-daily-prime         — JSON {primePodDaily?, primePodTime?} (HH:mm)
+ *   <prefix>/<device-id>/cmd/set-daily-reboot        — JSON {rebootDaily}
  *
  * Commands route through the existing tRPC procedures via createCaller, so the
  * Zod input schemas are the single source of truth for argument validation —
@@ -40,6 +47,7 @@
 import os from 'node:os'
 import mqtt, { type IClientOptions, type IClientPublishOptions, type MqttClient } from 'mqtt'
 import { eq, desc } from 'drizzle-orm'
+import { z } from 'zod'
 import { db, biometricsDb } from '@/src/db'
 import { alarmSchedules, deviceSettings, deviceState, sideSettings } from '@/src/db/schema'
 import { bedTemp, flowReadings, vitals } from '@/src/db/biometrics-schema'
@@ -51,6 +59,8 @@ import { getSnoozeStatus } from '@/src/hardware/snoozeManager'
 import { nextSnoozeSeconds } from '@/src/hardware/snoozeLength'
 import { getActiveAlarmConfig } from '@/src/hardware/alarmState'
 import { nextAlarm } from '@/src/scheduler/nextAlarm'
+import { getOccupancy } from '@/src/lib/occupancy'
+import { sideSchema, timeStringSchema } from '@/src/server/validation-schemas'
 
 // ---------------------------------------------------------------------------
 // Configuration resolution
@@ -518,6 +528,111 @@ function publishHaDiscovery(): void {
     button('snooze_alarm', 'snooze alarm', 'snooze-alarm', 'mdi:alarm-snooze')
     button('stop_alarm', 'stop alarm', 'clear-alarm', 'mdi:alarm-off')
   }
+
+  // Away mode, presence, priming, the daily prime and reboot, and the
+  // sleepypod version. A switch's commands are JSON, so its state is read
+  // as ON / OFF from the state topic instead of echoing the command.
+  const entity = (component: string, objectId: string, name: string, cfg: Record<string, unknown>) => safePublish(
+    `${haPrefix}/${component}/${id}/${objectId}/config`,
+    JSON.stringify({
+      name,
+      unique_id: `${id}_${objectId}`,
+      availability_topic: availability,
+      payload_available: 'online',
+      payload_not_available: 'offline',
+      ...cfg,
+      device: dev,
+    }),
+    RETAINED_QOS_0,
+  )
+  const toggle = (objectId: string, name: string, stateTopic: string, field: string, verb: string, payload: Record<string, unknown>, cfg: Record<string, unknown>) => entity('switch', objectId, name, {
+    state_topic: stateTopic,
+    value_template: `{{ 'ON' if value_json.${field} else 'OFF' }}`,
+    state_on: 'ON',
+    state_off: 'OFF',
+    command_topic: topic('cmd', verb),
+    payload_on: JSON.stringify({ ...payload, [field]: true }),
+    payload_off: JSON.stringify({ ...payload, [field]: false }),
+    ...cfg,
+  })
+
+  for (const side of ['left', 'right'] as const) {
+    const label = side === 'left' ? 'Left' : 'Right'
+    const awayTopic = topic('state', side, 'away')
+    toggle(`${side}_away_mode`, `${label} away mode`, awayTopic, 'awayMode', 'set-away-mode', { side }, {
+      json_attributes_topic: awayTopic,
+      icon: 'mdi:bag-suitcase',
+    })
+    const presenceTopic = topic('state', side, 'presence')
+    // Without the level signal a still sleeper reads as not occupied, so an
+    // "off" then means nothing: the sensor goes unavailable instead, as the
+    // app shows "sensor n/a". Movement can still report the side occupied.
+    entity('binary_sensor', `${side}_presence`, `${label} presence`, {
+      availability_topic: undefined,
+      payload_available: undefined,
+      payload_not_available: undefined,
+      availability: [
+        { topic: availability, payload_available: 'online', payload_not_available: 'offline' },
+        {
+          topic: presenceTopic,
+          value_template: '{{ \'online\' if value_json.available or value_json.occupied else \'offline\' }}',
+          payload_available: 'online',
+          payload_not_available: 'offline',
+        },
+      ],
+      availability_mode: 'all',
+      state_topic: presenceTopic,
+      value_template: '{{ \'on\' if value_json.occupied else \'off\' }}',
+      payload_on: 'on',
+      payload_off: 'off',
+      json_attributes_topic: presenceTopic,
+      device_class: 'occupancy',
+    })
+  }
+
+  entity('binary_sensor', 'priming', 'Priming', {
+    state_topic: topic('state', 'device-status'),
+    value_template: '{{ \'on\' if value_json.isPriming else \'off\' }}',
+    payload_on: 'on',
+    payload_off: 'off',
+    device_class: 'running',
+  })
+  entity('button', 'prime', 'Prime', {
+    command_topic: topic('cmd', 'start-priming'),
+    payload_press: '{}',
+    icon: 'mdi:water-sync',
+  })
+
+  const maintenanceTopic = topic('state', 'maintenance')
+  toggle('prime_daily', 'Prime daily', maintenanceTopic, 'primePodDaily', 'set-daily-prime', {}, {
+    icon: 'mdi:water-sync',
+    entity_category: 'config',
+  })
+  // Home Assistant has no MQTT time entity, so the time is a text box that
+  // only takes HH:mm.
+  entity('text', 'prime_daily_time', 'Prime daily time', {
+    state_topic: maintenanceTopic,
+    value_template: '{{ value_json.primePodTime }}',
+    command_topic: topic('cmd', 'set-daily-prime'),
+    command_template: '{ "primePodTime": "{{ value }}" }',
+    pattern: '^([01]\\d|2[0-3]):[0-5]\\d$',
+    icon: 'mdi:clock-outline',
+    entity_category: 'config',
+  })
+  toggle('reboot_daily', 'Reboot daily', maintenanceTopic, 'rebootDaily', 'set-daily-reboot', {}, {
+    json_attributes_topic: maintenanceTopic,
+    icon: 'mdi:restart',
+    entity_category: 'config',
+  })
+
+  const versionTopic = topic('state', 'version')
+  entity('sensor', 'version', 'Version', {
+    state_topic: versionTopic,
+    value_template: '{{ value_json.version if value_json.version else value_json.commitHash }}',
+    json_attributes_topic: versionTopic,
+    icon: 'mdi:tag',
+    entity_category: 'diagnostic',
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -570,6 +685,36 @@ async function publishState(): Promise<void> {
   }
   catch (err) {
     console.warn('[mqtt] alarm publish failed:', err instanceof Error ? err.message : err)
+  }
+
+  try {
+    await publishSettings()
+  }
+  catch (err) {
+    console.warn('[mqtt] settings publish failed:', err instanceof Error ? err.message : err)
+  }
+
+  for (const side of ['left', 'right'] as const) {
+    try {
+      const occupancy = getOccupancy(side)
+      safePublish(topic('state', side, 'presence'), JSON.stringify({
+        ts: Date.now(),
+        occupied: occupancy.occupied,
+        classification: occupancy.classification,
+        available: occupancy.available,
+      }), RETAINED_QOS_0)
+    }
+    catch (err) {
+      console.warn(`[mqtt] presence publish (${side}) failed:`, err instanceof Error ? err.message : err)
+    }
+  }
+
+  try {
+    const version = await (await getCaller()).system.getVersion({})
+    safePublish(topic('state', 'version'), JSON.stringify(version), RETAINED_QOS_0)
+  }
+  catch (err) {
+    console.warn('[mqtt] version publish failed:', err instanceof Error ? err.message : err)
   }
 
   for (const side of ['left', 'right'] as const) {
@@ -655,6 +800,44 @@ async function publishState(): Promise<void> {
       RETAINED_QOS_0,
     )
     safePublish(topic('pump', side, 'clog_detected'), 'off', RETAINED_QOS_0)
+  }
+}
+
+/**
+ * Each side's away mode, and the daily prime and reboot. Also published right
+ * after a command changes one, so a Home Assistant switch doesn't flip back
+ * while it waits for the periodic refresh.
+ */
+async function publishSettings(): Promise<void> {
+  const [device] = await db.select({
+    primePodDaily: deviceSettings.primePodDaily,
+    primePodTime: deviceSettings.primePodTime,
+    rebootDaily: deviceSettings.rebootDaily,
+    rebootTime: deviceSettings.rebootTime,
+  }).from(deviceSettings).limit(1)
+  const sides = await db.select({
+    side: sideSettings.side,
+    awayMode: sideSettings.awayMode,
+    awayStart: sideSettings.awayStart,
+    awayReturn: sideSettings.awayReturn,
+  }).from(sideSettings)
+  const ts = Date.now()
+  if (device) {
+    safePublish(topic('state', 'maintenance'), JSON.stringify({
+      ts,
+      primePodDaily: device.primePodDaily,
+      primePodTime: device.primePodTime,
+      rebootDaily: device.rebootDaily,
+      rebootTime: device.rebootTime,
+    }), RETAINED_QOS_0)
+  }
+  for (const row of sides) {
+    safePublish(topic('state', row.side, 'away'), JSON.stringify({
+      ts,
+      awayMode: row.awayMode,
+      awayStart: row.awayStart,
+      awayReturn: row.awayReturn,
+    }), RETAINED_QOS_0)
   }
 }
 
@@ -780,9 +963,18 @@ function snoozeInput(payload: CommandPayload): Record<string, unknown> {
   }
 }
 
+// The settings procedures take many more fields than MQTT should reach, so
+// these commands accept only the fields below and reject anything else.
+const awayModeCommandSchema = z.object({ side: sideSchema, awayMode: z.boolean() }).strict()
+const dailyPrimeCommandSchema = z
+  .object({ primePodDaily: z.boolean().optional(), primePodTime: timeStringSchema.optional() })
+  .strict()
+  .refine(v => v.primePodDaily !== undefined || v.primePodTime !== undefined, 'primePodDaily or primePodTime is required')
+const dailyRebootCommandSchema = z.object({ rebootDaily: z.boolean() }).strict()
+
 async function handleCommand(verb: string, payload: CommandPayload): Promise<void> {
-  // Each branch hands the payload straight to the tRPC procedure — its Zod
-  // schema rejects malformed input. No client-side validation duplicated here.
+  // Each device branch hands the payload straight to the tRPC procedure — its
+  // Zod schema rejects malformed input. No client-side validation duplicated here.
   const caller = await getCaller()
   switch (verb) {
     case 'set-temperature':
@@ -802,6 +994,18 @@ async function handleCommand(verb: string, payload: CommandPayload): Promise<voi
       return
     case 'start-priming':
       await caller.device.startPriming({})
+      return
+    case 'set-away-mode':
+      await caller.settings.updateSide(awayModeCommandSchema.parse(payload))
+      await publishSettings()
+      return
+    case 'set-daily-prime':
+      await caller.settings.updateDevice(dailyPrimeCommandSchema.parse(payload))
+      await publishSettings()
+      return
+    case 'set-daily-reboot':
+      await caller.settings.updateDevice(dailyRebootCommandSchema.parse(payload))
+      await publishSettings()
       return
     default:
       console.warn(`[mqtt] unknown command verb: ${verb}`)
