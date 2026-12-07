@@ -182,6 +182,25 @@ const deviceMock = vi.hoisted(() => ({
   startPriming: vi.fn(async () => undefined),
 }))
 
+// Settings and system caller mocks — the away-mode and daily prime / reboot
+// commands write through settings, the version state reads system.getVersion.
+const settingsMock = vi.hoisted(() => ({
+  updateSide: vi.fn<(input: unknown) => Promise<undefined>>(async () => undefined),
+  updateDevice: vi.fn<(input: unknown) => Promise<undefined>>(async () => undefined),
+}))
+const systemMock = vi.hoisted(() => ({
+  getVersion: vi.fn<() => Promise<any>>(async () => ({ branch: 'dev', commitHash: 'abc1234', commitTitle: 'title', buildDate: '2026-01-01', version: null })),
+}))
+
+// Bed occupancy per side, as the shared virtual sensor reports it.
+const occupancyMock = vi.hoisted(() => ({
+  getOccupancy: vi.fn<(side: string) => any>(() => ({ occupied: false, classification: 'none', available: true })),
+}))
+
+vi.mock('@/src/lib/occupancy', () => ({
+  getOccupancy: occupancyMock.getOccupancy,
+}))
+
 // The alarm ringing on each side, as alarmState tracks it (snooze reads it).
 const alarmStateMock = vi.hoisted(() => ({
   getActiveAlarmConfig: vi.fn<(side: string) => any>(() => null),
@@ -196,7 +215,7 @@ vi.mock('@/src/hardware/alarmState', async importOriginal => ({
 // resolve at module load. Lifecycle tests below additionally exercise command
 // dispatch and so need real-looking spies.
 vi.mock('@/src/server/routers/app', () => ({
-  appRouter: { createCaller: () => ({ device: deviceMock }) },
+  appRouter: { createCaller: () => ({ device: deviceMock, settings: settingsMock, system: systemMock }) },
 }))
 
 // Hoisted onServerFrame mock — lifecycle tests need to capture the frame
@@ -269,6 +288,10 @@ beforeEach(() => {
   deviceMock.clearAlarm.mockClear()
   deviceMock.snoozeAlarm.mockClear()
   deviceMock.startPriming.mockClear()
+  settingsMock.updateSide.mockReset().mockResolvedValue(undefined)
+  settingsMock.updateDevice.mockReset().mockResolvedValue(undefined)
+  systemMock.getVersion.mockReset().mockResolvedValue({ branch: 'dev', commitHash: 'abc1234', commitTitle: 'title', buildDate: '2026-01-01', version: null })
+  occupancyMock.getOccupancy.mockReset().mockReturnValue({ occupied: false, classification: 'none', available: true })
   alarmStateMock.getActiveAlarmConfig.mockReset().mockReturnValue(null)
 })
 
@@ -2158,7 +2181,10 @@ describe('mqttBridge — HA discovery payload contents (mutation coverage)', () 
       }
     }
 
-    expect(got).toEqual(expected)
+    // The #960 entities have their own exact assertions in the last describe block.
+    const later = /\/((left|right)_(away_mode|presence)|priming|prime|prime_daily|prime_daily_time|reboot_daily|version)\/config$/
+    expect(Object.keys(got).filter(t => later.test(t))).toHaveLength(10)
+    expect(Object.fromEntries(Object.entries(got).filter(([t]) => !later.test(t)))).toEqual(expected)
     await shutdownMqttBridge()
   })
 })
@@ -2687,5 +2713,334 @@ describe('mqttBridge — testConnection TLS option matrix (mutation coverage)', 
     finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('mqttBridge — away, presence, priming, daily prime / reboot and version (#960)', () => {
+  const ID = 'pod-test'
+  const AVAIL = `sleepypod/${ID}/availability`
+  const DEVICE = { identifiers: [ID], name: `Sleepypod ${ID}`, manufacturer: 'Sleepypod', model: 'Pod' }
+  const BASE = { availability_topic: AVAIL, payload_available: 'online', payload_not_available: 'offline', device: DEVICE }
+
+  async function connect(haDiscovery: boolean): Promise<FakeClient> {
+    process.env.MQTT_DEVICE_ID = ID
+    const fake = await startBridgeWithFake({ config: { haDiscovery, topicPrefix: 'sleepypod' } })
+    fake.connected = true
+    fake.emit('connect')
+    return fake
+  }
+
+  function published(fake: FakeClient, t: string): any[] {
+    return (fake.publish.mock.calls as [string, string][]).filter(([topic]) => topic === t).map(([, payload]) => JSON.parse(payload))
+  }
+
+  /** Settle the connect-time publishState, then forget what it published. */
+  async function settle(fake: FakeClient): Promise<void> {
+    await vi.waitFor(() => expect(fake.publish.mock.calls.some(([t]) => t === `sleepypod/${ID}/pump/right/clog_detected`)).toBe(true))
+    fake.publish.mockClear()
+  }
+
+  describe('discovery', () => {
+    let configs: Map<string, Record<string, unknown>>
+
+    beforeEach(async () => {
+      const fake = await connect(true)
+      configs = new Map()
+      for (const [t, payload] of fake.publish.mock.calls as [string, string][]) {
+        if (t.startsWith('homeassistant/')) configs.set(t, JSON.parse(payload))
+      }
+      await shutdownMqttBridge()
+    })
+
+    it.each([['left', 'Left'], ['right', 'Right']] as const)('publishes the %s away-mode switch', (side, label) => {
+      expect(configs.get(`homeassistant/switch/${ID}/${side}_away_mode/config`)).toEqual({
+        ...BASE,
+        name: `${label} away mode`,
+        unique_id: `${ID}_${side}_away_mode`,
+        state_topic: `sleepypod/${ID}/state/${side}/away`,
+        value_template: '{{ \'ON\' if value_json.awayMode else \'OFF\' }}',
+        state_on: 'ON',
+        state_off: 'OFF',
+        command_topic: `sleepypod/${ID}/cmd/set-away-mode`,
+        payload_on: JSON.stringify({ side, awayMode: true }),
+        payload_off: JSON.stringify({ side, awayMode: false }),
+        json_attributes_topic: `sleepypod/${ID}/state/${side}/away`,
+        icon: 'mdi:bag-suitcase',
+      })
+    })
+
+    it.each([['left', 'Left'], ['right', 'Right']] as const)('publishes the %s presence binary sensor', (side, label) => {
+      expect(configs.get(`homeassistant/binary_sensor/${ID}/${side}_presence/config`)).toEqual({
+        ...BASE,
+        name: `${label} presence`,
+        unique_id: `${ID}_${side}_presence`,
+        state_topic: `sleepypod/${ID}/state/${side}/presence`,
+        value_template: '{{ \'on\' if value_json.occupied else \'off\' }}',
+        payload_on: 'on',
+        payload_off: 'off',
+        json_attributes_topic: `sleepypod/${ID}/state/${side}/presence`,
+        device_class: 'occupancy',
+      })
+    })
+
+    it('publishes the priming binary sensor and the prime button', () => {
+      expect(configs.get(`homeassistant/binary_sensor/${ID}/priming/config`)).toEqual({
+        ...BASE,
+        name: 'Priming',
+        unique_id: `${ID}_priming`,
+        state_topic: `sleepypod/${ID}/state/device-status`,
+        value_template: '{{ \'on\' if value_json.isPriming else \'off\' }}',
+        payload_on: 'on',
+        payload_off: 'off',
+        device_class: 'running',
+      })
+      expect(configs.get(`homeassistant/button/${ID}/prime/config`)).toEqual({
+        ...BASE,
+        name: 'Prime',
+        unique_id: `${ID}_prime`,
+        command_topic: `sleepypod/${ID}/cmd/start-priming`,
+        payload_press: '{}',
+        icon: 'mdi:water-sync',
+      })
+    })
+
+    it('publishes the daily prime switch and its HH:mm time text', () => {
+      expect(configs.get(`homeassistant/switch/${ID}/prime_daily/config`)).toEqual({
+        ...BASE,
+        name: 'Prime daily',
+        unique_id: `${ID}_prime_daily`,
+        state_topic: `sleepypod/${ID}/state/maintenance`,
+        value_template: '{{ \'ON\' if value_json.primePodDaily else \'OFF\' }}',
+        state_on: 'ON',
+        state_off: 'OFF',
+        command_topic: `sleepypod/${ID}/cmd/set-daily-prime`,
+        payload_on: '{"primePodDaily":true}',
+        payload_off: '{"primePodDaily":false}',
+        icon: 'mdi:water-sync',
+        entity_category: 'config',
+      })
+      const time = configs.get(`homeassistant/text/${ID}/prime_daily_time/config`)
+      expect(time).toEqual({
+        ...BASE,
+        name: 'Prime daily time',
+        unique_id: `${ID}_prime_daily_time`,
+        state_topic: `sleepypod/${ID}/state/maintenance`,
+        value_template: '{{ value_json.primePodTime }}',
+        command_topic: `sleepypod/${ID}/cmd/set-daily-prime`,
+        command_template: '{ "primePodTime": "{{ value }}" }',
+        pattern: '^([01]\\d|2[0-3]):[0-5]\\d$',
+        icon: 'mdi:clock-outline',
+        entity_category: 'config',
+      })
+      const pattern = new RegExp(time?.pattern as string)
+      expect(pattern.test('14:00')).toBe(true)
+      expect(pattern.test('24:00')).toBe(false)
+      expect(pattern.test('7:05')).toBe(false)
+    })
+
+    it('publishes the daily reboot switch', () => {
+      expect(configs.get(`homeassistant/switch/${ID}/reboot_daily/config`)).toEqual({
+        ...BASE,
+        name: 'Reboot daily',
+        unique_id: `${ID}_reboot_daily`,
+        state_topic: `sleepypod/${ID}/state/maintenance`,
+        value_template: '{{ \'ON\' if value_json.rebootDaily else \'OFF\' }}',
+        state_on: 'ON',
+        state_off: 'OFF',
+        command_topic: `sleepypod/${ID}/cmd/set-daily-reboot`,
+        payload_on: '{"rebootDaily":true}',
+        payload_off: '{"rebootDaily":false}',
+        json_attributes_topic: `sleepypod/${ID}/state/maintenance`,
+        icon: 'mdi:restart',
+        entity_category: 'config',
+      })
+    })
+
+    it('publishes the version as a diagnostic sensor', () => {
+      expect(configs.get(`homeassistant/sensor/${ID}/version/config`)).toEqual({
+        ...BASE,
+        name: 'Version',
+        unique_id: `${ID}_version`,
+        state_topic: `sleepypod/${ID}/state/version`,
+        value_template: '{{ value_json.version if value_json.version else value_json.commitHash }}',
+        json_attributes_topic: `sleepypod/${ID}/state/version`,
+        icon: 'mdi:tag',
+        entity_category: 'diagnostic',
+      })
+    })
+
+    it('offers no reboot-now button', () => {
+      expect([...configs.keys()].filter(t => t.includes('reboot'))).toEqual([`homeassistant/switch/${ID}/reboot_daily/config`])
+    })
+  })
+
+  describe('state', () => {
+    it('publishes each side\'s away mode, the maintenance settings, presence and version', async () => {
+      dbMock.state.tableRows.set(sideSettings, [
+        { side: 'left', awayMode: true, awayStart: '2026-01-01T00:00:00.000Z', awayReturn: '2026-01-08T00:00:00.000Z' },
+        { side: 'right', awayMode: false, awayStart: null, awayReturn: null },
+      ])
+      occupancyMock.getOccupancy.mockImplementation(side => side === 'left'
+        ? { occupied: true, classification: 'person', available: true, level: { deviation: 3 } }
+        : { occupied: false, classification: 'none', available: false })
+      systemMock.getVersion.mockResolvedValue({ branch: 'main', commitHash: 'abc1234', commitTitle: 'title', buildDate: '2026-01-01', version: 'v3.6.2' })
+
+      const fake = await connect(false)
+      dbMock.state.row = { ...dbMock.state.row, primePodDaily: true, primePodTime: '14:00', rebootDaily: false, rebootTime: '03:00' }
+      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/version`)).toHaveLength(1))
+
+      expect(published(fake, `sleepypod/${ID}/state/left/away`)).toEqual([
+        { ts: expect.any(Number), awayMode: true, awayStart: '2026-01-01T00:00:00.000Z', awayReturn: '2026-01-08T00:00:00.000Z' },
+      ])
+      expect(published(fake, `sleepypod/${ID}/state/right/away`)).toEqual([
+        { ts: expect.any(Number), awayMode: false, awayStart: null, awayReturn: null },
+      ])
+      expect(published(fake, `sleepypod/${ID}/state/maintenance`)).toEqual([
+        { ts: expect.any(Number), primePodDaily: true, primePodTime: '14:00', rebootDaily: false, rebootTime: '03:00' },
+      ])
+      expect(published(fake, `sleepypod/${ID}/state/left/presence`)).toEqual([
+        { ts: expect.any(Number), occupied: true, classification: 'person', available: true },
+      ])
+      expect(published(fake, `sleepypod/${ID}/state/right/presence`)).toEqual([
+        { ts: expect.any(Number), occupied: false, classification: 'none', available: false },
+      ])
+      expect(published(fake, `sleepypod/${ID}/state/version`)).toEqual([
+        { branch: 'main', commitHash: 'abc1234', commitTitle: 'title', buildDate: '2026-01-01', version: 'v3.6.2' },
+      ])
+      for (const call of fake.publish.mock.calls as [string, string, unknown][]) {
+        if (/state\/(maintenance|version|(left|right)\/(away|presence))$/.test(call[0])) expect(call[2]).toEqual({ qos: 0, retain: true })
+      }
+      await shutdownMqttBridge()
+    })
+
+    it('skips the maintenance topic when there is no device_settings row', async () => {
+      const fake = await connect(false)
+      dbMock.state.row = undefined
+      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/version`)).toHaveLength(1))
+      expect(published(fake, `sleepypod/${ID}/state/maintenance`)).toEqual([])
+      await shutdownMqttBridge()
+    })
+
+    it('keeps publishing the other side and the rest when one read fails', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      occupancyMock.getOccupancy.mockImplementation((side) => {
+        if (side === 'left') throw new Error('no capsense')
+        return { occupied: true, classification: 'light', available: true }
+      })
+      systemMock.getVersion.mockRejectedValue(new Error('no git-info'))
+
+      const fake = await connect(false)
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] version publish failed:', 'no git-info'))
+
+      expect(warn).toHaveBeenCalledWith('[mqtt] presence publish (left) failed:', 'no capsense')
+      expect(published(fake, `sleepypod/${ID}/state/left/presence`)).toEqual([])
+      expect(published(fake, `sleepypod/${ID}/state/right/presence`)).toEqual([
+        { ts: expect.any(Number), occupied: true, classification: 'light', available: true },
+      ])
+      expect(published(fake, `sleepypod/${ID}/state/version`)).toEqual([])
+      warn.mockRestore()
+      await shutdownMqttBridge()
+    })
+  })
+
+  describe('commands', () => {
+    it('set-away-mode updates only that side\'s away mode, then republishes it', async () => {
+      const fake = await connect(false)
+      await settle(fake)
+      dbMock.state.tableRows.set(sideSettings, [{ side: 'right', awayMode: true, awayStart: null, awayReturn: null }])
+
+      fake.emit('message', `sleepypod/${ID}/cmd/set-away-mode`, Buffer.from('{"side":"right","awayMode":true}'))
+
+      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/right/away`)).toEqual([
+        { ts: expect.any(Number), awayMode: true, awayStart: null, awayReturn: null },
+      ]))
+      expect(settingsMock.updateSide).toHaveBeenCalledExactlyOnceWith({ side: 'right', awayMode: true })
+      await shutdownMqttBridge()
+    })
+
+    it('set-daily-prime takes the switch, the time, or both', async () => {
+      const fake = await connect(false)
+      await settle(fake)
+      const cmd = `sleepypod/${ID}/cmd/set-daily-prime`
+
+      fake.emit('message', cmd, Buffer.from('{"primePodDaily":true}'))
+      await vi.waitFor(() => expect(settingsMock.updateDevice).toHaveBeenLastCalledWith({ primePodDaily: true }))
+      fake.emit('message', cmd, Buffer.from('{ "primePodTime": "06:30" }'))
+      await vi.waitFor(() => expect(settingsMock.updateDevice).toHaveBeenLastCalledWith({ primePodTime: '06:30' }))
+      fake.emit('message', cmd, Buffer.from('{"primePodDaily":false,"primePodTime":"23:59"}'))
+      await vi.waitFor(() => expect(settingsMock.updateDevice).toHaveBeenLastCalledWith({ primePodDaily: false, primePodTime: '23:59' }))
+
+      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/maintenance`)).toHaveLength(3))
+      await shutdownMqttBridge()
+    })
+
+    it('set-daily-reboot switches the daily reboot', async () => {
+      const fake = await connect(false)
+      await settle(fake)
+
+      fake.emit('message', `sleepypod/${ID}/cmd/set-daily-reboot`, Buffer.from('{"rebootDaily":true}'))
+
+      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/maintenance`)).toHaveLength(1))
+      expect(settingsMock.updateDevice).toHaveBeenCalledExactlyOnceWith({ rebootDaily: true })
+      await shutdownMqttBridge()
+    })
+
+    it.each([
+      ['set-away-mode', '{"side":"middle","awayMode":true}'],
+      ['set-away-mode', '{"side":"left","awayMode":"true"}'],
+      ['set-away-mode', '{"side":"left"}'],
+      ['set-away-mode', '{"side":"left","awayMode":true,"alwaysOn":true}'],
+      ['set-away-mode', 'ON'],
+      ['set-daily-prime', '{}'],
+      ['set-daily-prime', ''],
+      ['set-daily-prime', '{"primePodDaily":1}'],
+      ['set-daily-prime', '{"primePodTime":"24:00"}'],
+      ['set-daily-prime', '{"primePodTime":"7:05"}'],
+      ['set-daily-prime', '{"primePodDaily":true,"rebootDaily":true}'],
+      ['set-daily-prime', '{"primePodDaily":true,"homekitEnabled":true}'],
+      ['set-daily-reboot', '{}'],
+      ['set-daily-reboot', '{"rebootDaily":"yes"}'],
+      ['set-daily-reboot', '{"rebootDaily":true,"rebootTime":"04:00"}'],
+      ['set-daily-reboot', '[true]'],
+    ])('rejects %s %s without touching settings', async (verb, body) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const fake = await connect(false)
+      await settle(fake)
+
+      fake.emit('message', `sleepypod/${ID}/cmd/${verb}`, Buffer.from(body))
+
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(`[mqtt] command ${verb} failed:`, expect.any(String)))
+      expect(settingsMock.updateSide).not.toHaveBeenCalled()
+      expect(settingsMock.updateDevice).not.toHaveBeenCalled()
+      expect(fake.publish).not.toHaveBeenCalled()
+      warn.mockRestore()
+      await shutdownMqttBridge()
+    })
+
+    it('does not republish when the settings procedure rejects the change', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      settingsMock.updateDevice.mockRejectedValue(new Error('primePodTime is required when primePodDaily is enabled'))
+      const fake = await connect(false)
+      await settle(fake)
+
+      fake.emit('message', `sleepypod/${ID}/cmd/set-daily-prime`, Buffer.from('{"primePodDaily":true}'))
+
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] command set-daily-prime failed:', 'primePodTime is required when primePodDaily is enabled'))
+      expect(fake.publish).not.toHaveBeenCalled()
+      warn.mockRestore()
+      await shutdownMqttBridge()
+    })
+
+    it('has no reboot command', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const fake = await connect(false)
+      await settle(fake)
+
+      fake.emit('message', `sleepypod/${ID}/cmd/reboot`, Buffer.from('{}'))
+
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] unknown command verb: reboot'))
+      warn.mockRestore()
+      await shutdownMqttBridge()
+    })
   })
 })

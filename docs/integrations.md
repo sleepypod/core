@@ -130,12 +130,19 @@ both are on.
 | `<prefix>/<device-id>/state/biometrics/<side>` | pod → broker | latest HR / HRV / BR |
 | `<prefix>/<device-id>/state/environment/ambient` | pod → broker | `{"ts": <epoch_ms>, "temperature": <number\|null>, "humidity": <number\|null>}` (°C, %) |
 | `<prefix>/<device-id>/state/<side>/alarm` | pod → broker | `{"ts", "nextAlarm": <ISO\|null>, "time": "HH:mm", "day", "wakeWindowMinutes", "wakeWindowStart": <ISO\|null>, "ringing", "snoozedUntil": <ISO\|null>}` |
+| `<prefix>/<device-id>/state/<side>/away` | pod → broker | `{"ts", "awayMode", "awayStart": <ISO\|null>, "awayReturn": <ISO\|null>}` |
+| `<prefix>/<device-id>/state/<side>/presence` | pod → broker | `{"ts", "occupied", "classification": "person"\|"light"\|"none", "available"}` |
+| `<prefix>/<device-id>/state/maintenance` | pod → broker | `{"ts", "primePodDaily", "primePodTime": "HH:mm", "rebootDaily", "rebootTime": "HH:mm"}` |
+| `<prefix>/<device-id>/state/version` | pod → broker | `{"version": <vX.Y.Z\|null>, "branch", "commitHash", "commitTitle", "buildDate"}` (the sleepypod build) |
 | `<prefix>/<device-id>/cmd/set-temperature` | broker → pod | `{"side","temperature","duration?"}` |
 | `<prefix>/<device-id>/cmd/set-power` | broker → pod | `{"side","powered","temperature?"}` |
 | `<prefix>/<device-id>/cmd/set-alarm` | broker → pod | `{"side","vibrationIntensity","vibrationPattern","duration"}` |
 | `<prefix>/<device-id>/cmd/clear-alarm` | broker → pod | `{"side"}` (stops the alarm and any snooze) |
 | `<prefix>/<device-id>/cmd/snooze-alarm` | broker → pod | `{"side","duration?"}` (seconds, 60–1800) |
 | `<prefix>/<device-id>/cmd/start-priming` | broker → pod | `{}` |
+| `<prefix>/<device-id>/cmd/set-away-mode` | broker → pod | `{"side","awayMode"}` |
+| `<prefix>/<device-id>/cmd/set-daily-prime` | broker → pod | `{"primePodDaily?","primePodTime?"}` (at least one; time as `HH:mm`) |
+| `<prefix>/<device-id>/cmd/set-daily-reboot` | broker → pod | `{"rebootDaily"}` |
 
 With Home Assistant discovery on, each side also gets a **Next alarm**
 sensor (a timestamp: when that side's alarm next goes off, in the pod's
@@ -153,9 +160,28 @@ the bed: it lasts the ringing alarm's own snooze length (shortened by its
 snooze taper, kept within 1–30 min) and the alarm comes back with the same
 vibration. Put `duration` in the payload to snooze for a set time instead.
 
+Home Assistant discovery also adds:
+
+| Entity | Kind | Notes |
+|---|---|---|
+| **Left / Right away mode** | switch | Same as the away toggle in the app; the scheduled away window is in the attributes |
+| **Left / Right presence** | binary sensor (occupancy) | The occupancy the app and HomeKit show; `classification` and `available` are attributes. Refreshes every 30 s |
+| **Priming** | binary sensor | On while the pod is priming |
+| **Prime** | button | Starts priming now (`cmd/start-priming`). Priming is loud; don't run it with someone in bed |
+| **Prime daily** | switch | Daily prime on or off. The pod also reboots an hour before a daily prime |
+| **Prime daily time** | text | `HH:mm`, 24-hour, in the pod's timezone |
+| **Reboot daily** | switch | Daily reboot on or off; the reboot time is an attribute and is set in the app |
+| **Version** | sensor (diagnostic) | The sleepypod release, or the commit of a branch build |
+
+There is no reboot-now command, and the pod's firmware version is not
+published.
+
 Commands route through the same tRPC procedures the iOS app calls, so Zod
 input schemas validate every payload — the bridge cannot accidentally
 diverge from the app's safety envelope.
+The settings commands (`set-away-mode`, `set-daily-prime`, `set-daily-reboot`)
+accept only the fields listed above; a payload with any other field is
+rejected, so MQTT cannot reach the rest of the pod's settings.
 
 ### Example: turn off the left side from any MQTT client
 
