@@ -202,6 +202,15 @@ vi.mock('@/src/lib/occupancy', () => ({
   getOccupancy: occupancyMock.getOccupancy,
 }))
 
+// The pod's firmware build hash, as read from /etc/rat_version.
+const firmwareMock = vi.hoisted(() => ({
+  getFirmwareVersion: vi.fn<() => Promise<string | null>>(async () => null),
+}))
+
+vi.mock('@/src/lib/firmwareVersion', () => ({
+  getFirmwareVersion: firmwareMock.getFirmwareVersion,
+}))
+
 // The alarm ringing on each side, as alarmState tracks it (snooze reads it).
 const alarmStateMock = vi.hoisted(() => ({
   getActiveAlarmConfig: vi.fn<(side: string) => any>(() => null),
@@ -294,6 +303,7 @@ beforeEach(() => {
   systemMock.getVersion.mockReset().mockResolvedValue({ branch: 'dev', commitHash: 'abc1234', commitTitle: 'title', buildDate: '2026-01-01', version: null })
   systemMock.reboot.mockReset().mockResolvedValue(undefined)
   occupancyMock.getOccupancy.mockReset().mockReturnValue({ occupied: false, classification: 'none', available: true })
+  firmwareMock.getFirmwareVersion.mockReset().mockResolvedValue(null)
   alarmStateMock.getActiveAlarmConfig.mockReset().mockReturnValue(null)
 })
 
@@ -2184,8 +2194,8 @@ describe('mqttBridge — HA discovery payload contents (mutation coverage)', () 
     }
 
     // The #960 entities have their own exact assertions in the last describe block.
-    const later = /\/((left|right)_(away_mode|presence)|priming|prime|prime_daily|prime_daily_time|reboot_daily|reboot|version)\/config$/
-    expect(Object.keys(got).filter(t => later.test(t))).toHaveLength(11)
+    const later = /\/((left|right)_(away_mode|presence)|priming|prime|prime_daily|prime_daily_time|reboot_daily|reboot|version|firmware)\/config$/
+    expect(Object.keys(got).filter(t => later.test(t))).toHaveLength(12)
     expect(Object.fromEntries(Object.entries(got).filter(([t]) => !later.test(t)))).toEqual(expected)
     await shutdownMqttBridge()
   })
@@ -3079,6 +3089,18 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       })
     })
 
+    it('publishes the firmware version as a diagnostic sensor', () => {
+      expect(configs.get(`homeassistant/sensor/${ID}/firmware/config`)).toEqual({
+        ...BASE,
+        name: 'Firmware',
+        unique_id: `${ID}_firmware`,
+        state_topic: `sleepypod/${ID}/state/firmware`,
+        value_template: '{{ value_json.version if value_json.version else \'None\' }}',
+        icon: 'mdi:chip',
+        entity_category: 'diagnostic',
+      })
+    })
+
     it('gives only the presence sensors an availability of their own', () => {
       for (const [t, cfg] of configs) {
         const presence = /_presence\/config$/.test(t)
@@ -3137,6 +3159,28 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       for (const call of fake.publish.mock.calls as [string, string, unknown][]) {
         if (/state\/(maintenance|version|(left|right)\/(away|presence))$/.test(call[0])) expect(call[2]).toEqual({ qos: 0, retain: true })
       }
+      await shutdownMqttBridge()
+    })
+
+    it('publishes the firmware build hash, retained', async () => {
+      firmwareMock.getFirmwareVersion.mockResolvedValue('cb31cf9d05e15197723d53491dd99d27331a0357')
+
+      const fake = await connect(false)
+      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/firmware`)).toHaveLength(1))
+
+      expect(published(fake, `sleepypod/${ID}/state/firmware`)).toEqual([{ version: 'cb31cf9d05e15197723d53491dd99d27331a0357' }])
+      const call = (fake.publish.mock.calls as [string, string, unknown][]).find(([t]) => t === `sleepypod/${ID}/state/firmware`)
+      expect(call?.[2]).toEqual({ qos: 0, retain: true })
+      await shutdownMqttBridge()
+    })
+
+    it('publishes a retained null firmware version when the pod reports none, replacing a stale hash', async () => {
+      const fake = await connect(false)
+      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/firmware`)).toHaveLength(1))
+
+      expect(published(fake, `sleepypod/${ID}/state/firmware`)).toEqual([{ version: null }])
+      const call = (fake.publish.mock.calls as [string, string, unknown][]).find(([t]) => t === `sleepypod/${ID}/state/firmware`)
+      expect(call?.[2]).toEqual({ qos: 0, retain: true })
       await shutdownMqttBridge()
     })
 

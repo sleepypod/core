@@ -26,6 +26,7 @@
  *   <prefix>/<device-id>/state/<side>/presence       — bed occupancy (occupied, classification)
  *   <prefix>/<device-id>/state/maintenance           — daily prime (on/off, time) and daily reboot
  *   <prefix>/<device-id>/state/version               — sleepypod build (version, branch, commit)
+ *   <prefix>/<device-id>/state/firmware              — pod firmware build hash
  *   <prefix>/<device-id>/cmd/set-temperature         — JSON {side, temperature, duration?}
  *   <prefix>/<device-id>/cmd/set-power               — JSON {side, powered, temperature?}
  *   <prefix>/<device-id>/cmd/set-alarm               — JSON {side, vibrationIntensity, vibrationPattern, duration}
@@ -61,6 +62,7 @@ import { nextSnoozeSeconds } from '@/src/hardware/snoozeLength'
 import { getActiveAlarmConfig } from '@/src/hardware/alarmState'
 import { nextAlarm } from '@/src/scheduler/nextAlarm'
 import { getOccupancy } from '@/src/lib/occupancy'
+import { getFirmwareVersion } from '@/src/lib/firmwareVersion'
 import { sideSchema, timeStringSchema } from '@/src/server/validation-schemas'
 
 // ---------------------------------------------------------------------------
@@ -667,6 +669,13 @@ function publishHaDiscovery(): void {
     icon: 'mdi:tag',
     entity_category: 'diagnostic',
   })
+  entity('sensor', 'firmware', 'Firmware', {
+    state_topic: topic('state', 'firmware'),
+    // "None" leaves the sensor unknown when the pod reports no version.
+    value_template: '{{ value_json.version if value_json.version else \'None\' }}',
+    icon: 'mdi:chip',
+    entity_category: 'diagnostic',
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -750,6 +759,10 @@ async function publishState(): Promise<void> {
   catch (err) {
     console.warn('[mqtt] version publish failed:', err instanceof Error ? err.message : err)
   }
+
+  // Null is published too, so a hash retained by an earlier process is replaced.
+  const firmwareVersion = await getFirmwareVersion()
+  safePublish(topic('state', 'firmware'), JSON.stringify({ version: firmwareVersion }), RETAINED_QOS_0)
 
   for (const side of ['left', 'right'] as const) {
     try {

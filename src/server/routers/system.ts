@@ -16,6 +16,7 @@ import {
   firmwareProbed,
   type FirmwareSignals,
 } from '@/src/lib/firmwareGeneration'
+import { getFirmwareVersion } from '@/src/lib/firmwareVersion'
 import { getServerPerformance } from '@/src/lib/serverPerformance'
 import { getNatsSourceStats, getSensorFrameTimes, readNatsSubjectPrefix } from '@/src/streaming/piezoStream'
 import { isWanBlocked, setInternetAccess } from '@/src/hardware/internetAccess'
@@ -706,6 +707,8 @@ export const systemRouter = router({
         expectedTransport: z.enum(['nats', 'raw']),
         /** False on a dev box where no systemd probe could run. */
         probed: z.boolean(),
+        /** Build hash from /etc/rat_version; null off a pod or when the file is not a hash. */
+        version: z.string().nullable(),
         signals: z.object({
           natsUnitInstalled: z.boolean().nullable(),
           natsServerActive: z.boolean().nullable(),
@@ -753,7 +756,7 @@ export const systemRouter = router({
       }).nullable(),
     }))
     .query(async () => {
-      const signals = await getFirmwareSignals()
+      const [signals, version] = await Promise.all([getFirmwareSignals(), getFirmwareVersion()])
       const generation = classifyFirmware(signals)
       const perf = getServerPerformance()
 
@@ -777,6 +780,7 @@ export const systemRouter = router({
           ...FIRMWARE_LABELS[generation],
           expectedTransport: expectedTransport(generation),
           probed: firmwareProbed(signals),
+          version,
           signals,
         },
         stream: {

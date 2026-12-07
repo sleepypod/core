@@ -202,6 +202,7 @@ export const system: DemoHandlers<'system'> = {
         detail: 'New firmware. Sensor frames arrive over NATS JetStream.',
         expectedTransport: 'nats',
         probed: true,
+        version: 'cb31cf9d05e15197723d53491dd99d27331a0357',
         signals: {
           natsUnitInstalled: true,
           natsServerActive: true,

@@ -134,6 +134,7 @@ both are on.
 | `<prefix>/<device-id>/state/<side>/presence` | pod → broker | `{"ts", "occupied", "classification": "person"\|"light"\|"none", "available"}` |
 | `<prefix>/<device-id>/state/maintenance` | pod → broker | `{"ts", "primePodDaily", "primePodTime": "HH:mm", "rebootDaily", "rebootTime": "HH:mm"}` |
 | `<prefix>/<device-id>/state/version` | pod → broker | `{"version": <vX.Y.Z\|null>, "branch", "commitHash", "commitTitle", "buildDate"}` (the sleepypod build) |
+| `<prefix>/<device-id>/state/firmware` | pod → broker | `{"version": <"40-char hex"\|null>}` (the pod firmware build hash from `/etc/rat_version`; `null` when it cannot be read) |
 | `<prefix>/<device-id>/cmd/set-temperature` | broker → pod | `{"side","temperature","duration?"}` |
 | `<prefix>/<device-id>/cmd/set-power` | broker → pod | `{"side","powered","temperature?"}` |
 | `<prefix>/<device-id>/cmd/set-alarm` | broker → pod | `{"side","vibrationIntensity","vibrationPattern","duration"}` |
@@ -188,14 +189,13 @@ Home Assistant discovery also adds:
 | **Reboot daily** | switch | Daily reboot on or off; the reboot time is an attribute and is set in the app |
 | **Reboot** | button (restart) | Reboots the pod now (`cmd/reboot`). Heating, cooling and any running alarm or prime stop until the pod is back up |
 | **Version** | sensor (diagnostic) | The sleepypod release, or the commit of a branch build |
+| **Firmware** | sensor (diagnostic) | The pod firmware's build hash, as Settings → Device shows it. Unknown when the pod reports none |
 
 A retained `cmd/reboot` that the broker redelivers when the bridge
 (re)connects is ignored, so a retained message cannot reboot the pod in a
 loop. A publish received while the bridge is connected reboots the pod once,
 whether or not it was flagged retain. An empty payload never reboots the pod, so
 clearing a retained `cmd/reboot` with a zero-length message is safe.
-
-The pod's firmware version is not published.
 
 Commands route through the same tRPC procedures the iOS app calls, so Zod
 input schemas validate every payload — the bridge cannot accidentally

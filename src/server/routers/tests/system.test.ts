@@ -77,6 +77,7 @@ vi.mock('node:fs/promises', () => ({ ...fsPromisesMock, default: fsPromisesMock 
 vi.mock('node:fs', () => ({ ...fsSyncMock, default: fsSyncMock }))
 
 const { systemRouter, getFirmwareSignals, _resetFirmwareSignalsForTest } = await import('@/src/server/routers/system')
+const { _resetFirmwareVersionForTest } = await import('@/src/lib/firmwareVersion')
 const caller = systemRouter.createCaller({})
 
 beforeEach(() => {
@@ -98,6 +99,7 @@ beforeEach(() => {
   delete process.env.PIEZO_SENSOR_SOURCE
   delete process.env.PIEZO_NATS_DISABLED
   _resetFirmwareSignalsForTest()
+  _resetFirmwareVersionForTest()
 })
 
 // Helper: queue execFile responses by command-name match
@@ -1000,6 +1002,23 @@ describe('system.getSensorSource', () => {
     })
   })
 
+  it('reports the firmware version from /etc/rat_version, and null when it is missing or not a hash', async () => {
+    routeExec(() => enoent)
+    const rat = (content: string | Error) => fsPromisesMock.readFile.mockImplementation((async (path: string) => {
+      if (path !== '/etc/rat_version' || content instanceof Error) throw content instanceof Error ? content : enoent
+      return content
+    }) as never)
+
+    rat('cb31cf9d05e15197723d53491dd99d27331a0357\n')
+    expect((await caller.getSensorSource({})).firmware.version).toBe('cb31cf9d05e15197723d53491dd99d27331a0357')
+    _resetFirmwareVersionForTest()
+    rat('not a hash\n')
+    expect((await caller.getSensorSource({})).firmware.version).toBeNull()
+    _resetFirmwareVersionForTest()
+    rat(enoent)
+    expect((await caller.getSensorSource({})).firmware.version).toBeNull()
+  })
+
   it('classifies a NATS pod and picks the newest frame across types', async () => {
     routeExec((file, args) => {
       if (file === 'systemctl' && args[0] === 'show') return 'loaded\n'
@@ -1154,7 +1173,7 @@ describe('system.getSensorSource', () => {
     expect(first.firmware.generation).toBe('nats')
     expect(execMock.execFile).toHaveBeenCalledTimes(4)
     expect(fsPromisesMock.stat).toHaveBeenCalledTimes(1)
-    expect(fsPromisesMock.readFile).toHaveBeenCalledTimes(1)
+    expect(fsPromisesMock.readFile.mock.calls.map(c => (c as unknown[])[0])).toEqual(['/opt/eight/bin/frank.sh', '/etc/rat_version'])
     const signals = await getFirmwareSignals()
 
     execMock.execFile.mockClear()
