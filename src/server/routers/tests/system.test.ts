@@ -1,6 +1,7 @@
 /**
  * Tests for the system router — internetStatus, setInternetAccess (block/
  * unblock + lock + error wrap), wifiStatus parsing, triggerUpdate spawn,
+ * reboot (delayed),
  * getLogSources active flag, getLogs newest-first reversal + ENOENT fallback,
  * getDiskUsage parse + dev fallback, getStorageBreakdown nullable mounts,
  * getVersion git-info parse + fallback.
@@ -8,13 +9,16 @@
  * child_process.execFile + spawn, fs/promises, and node:fs are mocked.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const recordingMock = vi.hoisted(() => ({
   get: vi.fn(() => ({ loggingMode: 'quiet', debugUntil: null, healthHistory: true, rawArchive: true })),
   set: vi.fn(() => ({ loggingMode: 'off', debugUntil: null, healthHistory: true, rawArchive: true })),
 }))
 vi.mock('@/src/lib/recordingStore', () => ({ getRecordingPolicy: recordingMock.get, setRecordingPolicy: recordingMock.set }))
+
+const rebootMock = vi.hoisted(() => ({ rebootSystem: vi.fn(async () => undefined) }))
+vi.mock('@/src/hardware/systemReboot', () => ({ rebootSystem: rebootMock.rebootSystem }))
 
 const execMock = vi.hoisted(() => ({
   execFile: vi.fn((..._args: unknown[]) => {
@@ -348,6 +352,40 @@ describe('system.wifiStatus', () => {
       ssid: 'Trailing\\',
       signal: null,
     })
+  })
+})
+
+describe('system.reboot', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    rebootMock.rebootSystem.mockReset().mockResolvedValue(undefined)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('responds first, then reboots a second later', async () => {
+    const result = await caller.reboot({})
+
+    expect(result).toEqual({
+      triggered: true,
+      message: 'Reboot started. The pod will be unavailable — poll for reconnection.',
+    })
+    expect(rebootMock.rebootSystem).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(999)
+    expect(rebootMock.rebootSystem).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(rebootMock.rebootSystem).toHaveBeenCalledExactlyOnceWith()
+    expect(execMock.spawn).not.toHaveBeenCalled()
+  })
+
+  it('swallows a failed reboot command, which rebootSystem has already logged', async () => {
+    rebootMock.rebootSystem.mockRejectedValue(new Error('sudo: a password is required'))
+
+    await expect(caller.reboot({})).resolves.toMatchObject({ triggered: true })
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(rebootMock.rebootSystem).toHaveBeenCalledTimes(1)
   })
 })
 

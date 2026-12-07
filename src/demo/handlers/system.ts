@@ -131,6 +131,8 @@ export const system: DemoHandlers<'system'> = {
     return { triggered: true, branch, message: `Update to ${branch} started (demo — nothing is installed)` }
   },
 
+  reboot: () => ({ triggered: true, message: 'Reboot started (demo — nothing restarts)' }),
+
   getLogSources: () => ({ sources: LOG_SOURCES.map(s => ({ ...s, active: true })) }),
 
   getLogs: (input) => {

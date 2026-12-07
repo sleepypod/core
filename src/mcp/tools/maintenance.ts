@@ -18,7 +18,8 @@ export function registerMaintenanceTools(server: McpServer) {
       + '"restart_service" (service required) restarts a biometrics sidecar; "free_storage" deletes old raw '
       + 'sensor files, and database backups too when includeDbBackups is true; "check_database_integrity" runs '
       + 'a SQLite integrity check; "update_software" opens the firewall briefly and installs the latest release '
-      + '(or branch), restarting the app. Confirm with the user before restart, free_storage or update.',
+      + '(or branch), restarting the app; "reboot" reboots the whole pod now, which stops heating, cooling and any '
+      + 'running alarm or prime until it is back. Confirm with the user before restart, free_storage, update or reboot.',
     inputSchema: {
       action: z.enum([
         'acknowledge_pump_alert',
@@ -27,6 +28,7 @@ export function registerMaintenanceTools(server: McpServer) {
         'free_storage',
         'check_database_integrity',
         'update_software',
+        'reboot',
       ]),
       side: side.optional(),
       alertId: z.number().int().positive().optional(),
@@ -58,6 +60,8 @@ export function registerMaintenanceTools(server: McpServer) {
         return jsonResult(await caller.databases.checkIntegrity({}))
       case 'update_software':
         return jsonResult(await caller.system.triggerUpdate({ branch }))
+      case 'reboot':
+        return jsonResult(await caller.system.reboot({}))
     }
   }))
 }
