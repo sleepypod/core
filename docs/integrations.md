@@ -134,7 +134,7 @@ both are on.
 | `<prefix>/<device-id>/state/<side>/presence` | pod → broker | `{"ts", "occupied", "classification": "person"\|"light"\|"none", "available"}` |
 | `<prefix>/<device-id>/state/maintenance` | pod → broker | `{"ts", "primePodDaily", "primePodTime": "HH:mm", "rebootDaily", "rebootTime": "HH:mm"}` |
 | `<prefix>/<device-id>/state/version` | pod → broker | `{"version": <vX.Y.Z\|null>, "branch", "commitHash", "commitTitle", "buildDate"}` (the sleepypod build) |
-| `<prefix>/<device-id>/state/firmware` | pod → broker | `{"version": "<40-char hex>"}` (the pod firmware build hash from `/etc/rat_version`; not published when it cannot be read) |
+| `<prefix>/<device-id>/state/firmware` | pod → broker | `{"version": <"40-char hex"\|null>}` (the pod firmware build hash from `/etc/rat_version`; `null` when it cannot be read) |
 | `<prefix>/<device-id>/cmd/set-temperature` | broker → pod | `{"side","temperature","duration?"}` |
 | `<prefix>/<device-id>/cmd/set-power` | broker → pod | `{"side","powered","temperature?"}` |
 | `<prefix>/<device-id>/cmd/set-alarm` | broker → pod | `{"side","vibrationIntensity","vibrationPattern","duration"}` |

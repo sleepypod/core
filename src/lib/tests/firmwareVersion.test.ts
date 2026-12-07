@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   _resetFirmwareVersionForTest,
   FIRMWARE_VERSION_PATH,
@@ -71,19 +71,52 @@ describe('readFirmwareVersion', () => {
 })
 
 describe('getFirmwareVersion', () => {
-  it('reads once per process, across module instances, until reset', async () => {
-    _resetFirmwareVersionForTest()
-    const first = getFirmwareVersion()
-    expect(getFirmwareVersion()).toBe(first)
-    // No /etc/rat_version on the machine running the tests.
-    expect(await first).toBeNull()
+  const enoent = Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+  const eio = Object.assign(new Error('EIO'), { code: 'EIO' })
+
+  beforeEach(() => _resetFirmwareVersionForTest())
+  afterAll(() => _resetFirmwareVersionForTest())
+
+  it('reads a valid hash once per process, across module instances, until reset', async () => {
+    const read = vi.fn(async () => `${HASH}\n`)
+    const first = getFirmwareVersion(read)
+    expect(getFirmwareVersion(read)).toBe(first)
+    expect(await first).toBe(HASH)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledWith(FIRMWARE_VERSION_PATH)
 
     vi.resetModules()
     const reloaded = await import('../firmwareVersion')
-    expect(reloaded.getFirmwareVersion()).toBe(first)
+    expect(reloaded.getFirmwareVersion(read)).toBe(first)
+    expect(await getFirmwareVersion(read)).toBe(HASH)
+    expect(read).toHaveBeenCalledTimes(1)
 
     _resetFirmwareVersionForTest()
-    expect(getFirmwareVersion()).not.toBe(first)
-    _resetFirmwareVersionForTest()
+    expect(getFirmwareVersion(read)).not.toBe(first)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('caches a missing file as null', async () => {
+    const read = vi.fn(async () => {
+      throw enoent
+    })
+    expect(await getFirmwareVersion(read)).toBeNull()
+    expect(await getFirmwareVersion(read)).toBeNull()
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries after a transient read error', async () => {
+    const read = vi.fn<(path: string) => Promise<string>>().mockRejectedValueOnce(eio).mockResolvedValue(HASH)
+    expect(await getFirmwareVersion(read)).toBeNull()
+    expect(await getFirmwareVersion(read)).toBe(HASH)
+    expect(await getFirmwareVersion(read)).toBe(HASH)
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries after reading something that is not a hash', async () => {
+    const read = vi.fn<(path: string) => Promise<string>>().mockResolvedValueOnce('').mockResolvedValue(HASH)
+    expect(await getFirmwareVersion(read)).toBeNull()
+    expect(await getFirmwareVersion(read)).toBe(HASH)
+    expect(read).toHaveBeenCalledTimes(2)
   })
 })

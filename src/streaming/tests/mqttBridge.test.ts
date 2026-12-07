@@ -2885,7 +2885,7 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
         name: 'Firmware',
         unique_id: `${ID}_firmware`,
         state_topic: `sleepypod/${ID}/state/firmware`,
-        value_template: '{{ value_json.version }}',
+        value_template: '{{ value_json.version if value_json.version else \'None\' }}',
         icon: 'mdi:chip',
         entity_category: 'diagnostic',
       })
@@ -2947,11 +2947,13 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       await shutdownMqttBridge()
     })
 
-    it('skips the firmware topic when the pod reports no version', async () => {
+    it('publishes a retained null firmware version when the pod reports none, replacing a stale hash', async () => {
       const fake = await connect(false)
-      await settle(fake)
-      expect(firmwareMock.getFirmwareVersion).toHaveBeenCalled()
-      expect(published(fake, `sleepypod/${ID}/state/firmware`)).toEqual([])
+      await vi.waitFor(() => expect(published(fake, `sleepypod/${ID}/state/firmware`)).toHaveLength(1))
+
+      expect(published(fake, `sleepypod/${ID}/state/firmware`)).toEqual([{ version: null }])
+      const call = (fake.publish.mock.calls as [string, string, unknown][]).find(([t]) => t === `sleepypod/${ID}/state/firmware`)
+      expect(call?.[2]).toEqual({ qos: 0, retain: true })
       await shutdownMqttBridge()
     })
 

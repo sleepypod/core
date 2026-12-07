@@ -9,17 +9,31 @@ export function parseFirmwareVersion(raw: string): string | null {
   return /^[0-9a-f]{40}$/i.test(version) ? version.toLowerCase() : null
 }
 
+type ReadText = (path: string) => Promise<string>
+
+const readText: ReadText = path => readFile(path, 'utf-8')
+
+/**
+ * One read of the version file. `settled` is true for an answer that will not
+ * change while this process is alive: a parsed hash, or no such file. Any
+ * other read error, or content that is not a hash, may be a bad moment.
+ */
+async function probeFirmwareVersion(path: string, read: ReadText): Promise<{ version: string | null, settled: boolean }> {
+  try {
+    const version = parseFirmwareVersion(await read(path))
+    return { version, settled: version !== null }
+  }
+  catch (err) {
+    return { version: null, settled: (err as NodeJS.ErrnoException)?.code === 'ENOENT' }
+  }
+}
+
 /**
  * The pod's firmware build hash. Null off a pod (dev box, demo) and when the
  * file is unreadable or holds something other than a hash; never throws.
  */
 export async function readFirmwareVersion(path: string = FIRMWARE_VERSION_PATH): Promise<string | null> {
-  try {
-    return parseFirmwareVersion(await readFile(path, 'utf-8'))
-  }
-  catch {
-    return null
-  }
+  return (await probeFirmwareVersion(path, readText)).version
 }
 
 const versionState = globalThis as typeof globalThis & {
@@ -27,12 +41,17 @@ const versionState = globalThis as typeof globalThis & {
 }
 
 /**
- * `readFirmwareVersion`, once per process: the firmware cannot change while
- * this process is alive (a firmware update reboots the pod), and both the
- * Settings card and the MQTT bridge poll for it.
+ * The firmware version, read once per process: the firmware cannot change
+ * while this process is alive (a firmware update reboots the pod), and both
+ * the Settings card and the MQTT bridge poll for it. A read that failed for
+ * any reason other than a missing file is served once but not memoized, so
+ * the next call retries.
  */
-export function getFirmwareVersion(): Promise<string | null> {
-  versionState.__firmwareVersionPromise ??= readFirmwareVersion()
+export function getFirmwareVersion(read: ReadText = readText): Promise<string | null> {
+  versionState.__firmwareVersionPromise ??= probeFirmwareVersion(FIRMWARE_VERSION_PATH, read).then(({ version, settled }) => {
+    if (!settled) versionState.__firmwareVersionPromise = null
+    return version
+  })
   return versionState.__firmwareVersionPromise
 }
 

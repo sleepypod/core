@@ -621,7 +621,8 @@ function publishHaDiscovery(): void {
   })
   entity('sensor', 'firmware', 'Firmware', {
     state_topic: topic('state', 'firmware'),
-    value_template: '{{ value_json.version }}',
+    // "None" leaves the sensor unknown when the pod reports no version.
+    value_template: '{{ value_json.version if value_json.version else \'None\' }}',
     icon: 'mdi:chip',
     entity_category: 'diagnostic',
   })
@@ -709,8 +710,8 @@ async function publishState(): Promise<void> {
     console.warn('[mqtt] version publish failed:', err instanceof Error ? err.message : err)
   }
 
-  const firmwareVersion = await getFirmwareVersion()
-  if (firmwareVersion) safePublish(topic('state', 'firmware'), JSON.stringify({ version: firmwareVersion }), RETAINED_QOS_0)
+  // Null is published too, so a hash retained by an earlier process is replaced.
+  safePublish(topic('state', 'firmware'), JSON.stringify({ version: await getFirmwareVersion() }), RETAINED_QOS_0)
 
   for (const side of ['left', 'right'] as const) {
     try {
