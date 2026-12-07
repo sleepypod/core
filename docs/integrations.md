@@ -160,6 +160,17 @@ the bed: it lasts the ringing alarm's own snooze length (shortened by its
 snooze taper, kept within 1–30 min) and the alarm comes back with the same
 vibration. Put `duration` in the payload to snooze for a set time instead.
 
+Per-side entities are named after the side's name in the app: with the sides
+named Jon and Heidi you get **Jon presence**, **Heidi heart rate** and so on
+(the thermostats are **Jon side** and **Heidi side**). A side with no name
+uses **Left** / **Right**, and so do both sides when they share a name
+(ignoring case), so the two stay distinguishable. The pump sensors always use
+**Left** / **Right**: they describe a part of the pod, not a person. Rename a
+side in the app and Home Assistant picks up the new names within 30 s, with no
+restart. Only the display name changes: unique IDs, entity IDs and topics stay
+keyed on `left` / `right`, so automations keep working and no duplicate
+entities appear. A name you set yourself in Home Assistant is kept.
+
 Home Assistant discovery also adds:
 
 | Entity | Kind | Notes |

@@ -245,7 +245,7 @@ vi.mock('@/src/hardware/dacMonitor.instance', () => ({
 
 const bridgeModule = await import('../mqttBridge')
 const { __test__, getBridgeStatus, startMqttBridge, shutdownMqttBridge, testConnection } = bridgeModule
-const { resolveConfig, slugify, deviceId, parsePayload, state: bridgeState } = __test__
+const { resolveConfig, slugify, deviceId, parsePayload, resolveSideLabels, state: bridgeState } = __test__
 
 const MQTT_ENV_KEYS = [
   'MQTT_ENABLED',
@@ -2713,6 +2713,164 @@ describe('mqttBridge — testConnection TLS option matrix (mutation coverage)', 
     finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('mqttBridge — per-side entities named after the side', () => {
+  const ID = 'pod-test'
+  const PER_SIDE = ['side', 'heart rate', 'breathing rate', 'HRV', 'next alarm', 'alarm ringing', 'snooze alarm', 'stop alarm', 'away mode', 'presence']
+  const PUMP = ['pump RPM', 'pump loop temp', 'pump stall', 'pump clog detected']
+  const side = (name: unknown, which: 'left' | 'right' = 'left') => ({ side: which, name, awayMode: false, awayStart: null, awayReturn: null })
+
+  async function connect(haDiscovery = true): Promise<FakeClient> {
+    process.env.MQTT_DEVICE_ID = ID
+    const fake = await startBridgeWithFake({ config: { haDiscovery, topicPrefix: 'sleepypod' } })
+    fake.connected = true
+    fake.emit('connect')
+    return fake
+  }
+
+  function discovery(fake: FakeClient): Map<string, Record<string, unknown>> {
+    const configs = new Map<string, Record<string, unknown>>()
+    for (const [t, payload] of fake.publish.mock.calls as [string, string][]) {
+      if (t.startsWith('homeassistant/')) configs.set(t, JSON.parse(payload))
+    }
+    return configs
+  }
+
+  const names = (configs: Map<string, Record<string, unknown>>) => [...configs.values()].map(c => c.name as string)
+
+  /** Settle the connect-time publishState, then forget what it published. */
+  async function settle(fake: FakeClient): Promise<void> {
+    await vi.waitFor(() => expect(fake.publish.mock.calls.some(([t]) => t === `sleepypod/${ID}/pump/right/clog_detected`)).toBe(true))
+    fake.publish.mockClear()
+  }
+
+  it('names every per-side entity after its side, and leaves the pump and device entities alone', async () => {
+    const plain = names(discovery(await connect()))
+    await shutdownMqttBridge()
+    dbMock.state.tableRows.set(sideSettings, [side('Jon'), side('Heidi', 'right')])
+    const named = names(discovery(await connect()))
+    await shutdownMqttBridge()
+
+    const perSide = (label: string) => PER_SIDE.map(noun => `${label} ${noun}`)
+    const pump = ['Left', 'Right'].flatMap(label => PUMP.map(noun => `${label} ${noun}`))
+    expect(plain).toEqual(expect.arrayContaining([...perSide('Left'), ...perSide('Right'), ...pump]))
+    expect(named).toEqual(expect.arrayContaining([...perSide('Jon'), ...perSide('Heidi'), ...pump]))
+    expect(named.filter(n => /^(Left|Right) /.test(n)).sort()).toEqual([...pump].sort())
+    expect(named.filter(n => !/^(Jon|Heidi) /.test(n))).toEqual(plain.filter(n => !perSide('Left').includes(n) && !perSide('Right').includes(n)))
+  })
+
+  it('keeps unique ids, topics and payloads the same whatever the sides are named', async () => {
+    const plain = discovery(await connect())
+    await shutdownMqttBridge()
+    dbMock.state.tableRows.set(sideSettings, [side('Jon'), side('Heidi', 'right')])
+    const named = discovery(await connect())
+    await shutdownMqttBridge()
+
+    const unnamed = (configs: Map<string, Record<string, unknown>>) => [...configs].map(([t, cfg]) => [t, { ...cfg, name: undefined }])
+    expect(unnamed(named)).toEqual(unnamed(plain))
+    expect(JSON.stringify(unnamed(named))).not.toMatch(/jon|heidi/i)
+    expect(named.get(`homeassistant/binary_sensor/${ID}/left_presence/config`)).toMatchObject({
+      name: 'Jon presence',
+      unique_id: `${ID}_left_presence`,
+      state_topic: `sleepypod/${ID}/state/left/presence`,
+    })
+    expect(named.get(`homeassistant/switch/${ID}/right_away_mode/config`)).toMatchObject({
+      name: 'Heidi away mode',
+      unique_id: `${ID}_right_away_mode`,
+      payload_on: '{"side":"right","awayMode":true}',
+    })
+  })
+
+  it.each([
+    ['no rows', [], { left: 'Left', right: 'Right' }],
+    ['a missing, empty or blank name', [side(null), side('   ', 'right')], { left: 'Left', right: 'Right' }],
+    ['an empty name on one side only', [side(''), side('Heidi', 'right')], { left: 'Left', right: 'Heidi' }],
+    ['a name with spaces around it', [side('  Jon '), side('Heidi', 'right')], { left: 'Jon', right: 'Heidi' }],
+    ['the same name on both sides', [side('Sam'), side(' sam ', 'right')], { left: 'Left', right: 'Right' }],
+    ['one side named after the other\'s default', [side('Right')], { left: 'Left', right: 'Right' }],
+    ['the default names', [side('Left'), side('Right', 'right')], { left: 'Left', right: 'Right' }],
+  ])('resolves the labels for %s', (_case, rows, expected) => {
+    expect(resolveSideLabels(rows as never)).toEqual(expected)
+  })
+
+  it('falls back to Left / Right when the names cannot be read at start', async () => {
+    dbMock.state.tableRows.set(sideSettings, [side('Jon'), side('Heidi', 'right')])
+    await connect()
+    await shutdownMqttBridge()
+    dbMock.state.throwOnDeviceState = true
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const configs = discovery(await connect())
+
+    expect(configs.get(`homeassistant/climate/${ID}/left/config`)?.name).toBe('Left side')
+    expect(configs.get(`homeassistant/climate/${ID}/right/config`)?.name).toBe('Right side')
+    await shutdownMqttBridge()
+    warn.mockRestore()
+  })
+
+  it('republishes discovery on the next periodic publish after a side is renamed, and only then', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
+    try {
+      dbMock.state.tableRows.set(sideSettings, [side('Jon'), side('Heidi', 'right')])
+      const fake = await connect()
+      await vi.advanceTimersByTimeAsync(0)
+      const first = discovery(fake)
+      expect((fake.publish.mock.calls as [string][]).filter(([t]) => t.startsWith('homeassistant/'))).toHaveLength(first.size)
+
+      fake.publish.mockClear()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(fake.publish).toHaveBeenCalled()
+      expect(discovery(fake).size).toBe(0)
+
+      dbMock.state.tableRows.set(sideSettings, [side('Jonathan'), side('Heidi', 'right')])
+      fake.publish.mockClear()
+      await vi.advanceTimersByTimeAsync(30_000)
+      const renamed = discovery(fake)
+      expect([...renamed.keys()]).toEqual([...first.keys()])
+      expect(renamed.get(`homeassistant/sensor/${ID}/left_heart_rate/config`)?.name).toBe('Jonathan heart rate')
+      expect(renamed.get(`homeassistant/sensor/${ID}/right_heart_rate/config`)?.name).toBe('Heidi heart rate')
+      for (const call of fake.publish.mock.calls as [string, string, unknown][]) {
+        if (call[0].startsWith('homeassistant/')) expect(call[2]).toEqual({ qos: 0, retain: true })
+      }
+
+      fake.publish.mockClear()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(fake.publish).toHaveBeenCalled()
+      expect(discovery(fake).size).toBe(0)
+      await shutdownMqttBridge()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('goes back to Left / Right when a rename makes both sides the same', async () => {
+    dbMock.state.tableRows.set(sideSettings, [side('Jon'), side('Heidi', 'right')])
+    const fake = await connect()
+    await settle(fake)
+    dbMock.state.tableRows.set(sideSettings, [side('Jon'), side('JON', 'right')])
+
+    fake.emit('message', `sleepypod/${ID}/cmd/set-away-mode`, Buffer.from('{"side":"right","awayMode":false}'))
+
+    await vi.waitFor(() => expect(discovery(fake).get(`homeassistant/sensor/${ID}/version/config`)).toBeDefined())
+    expect(discovery(fake).get(`homeassistant/climate/${ID}/left/config`)?.name).toBe('Left side')
+    expect(discovery(fake).get(`homeassistant/climate/${ID}/right/config`)?.name).toBe('Right side')
+    await shutdownMqttBridge()
+  })
+
+  it('publishes no discovery on a rename when discovery is off', async () => {
+    const fake = await connect(false)
+    await settle(fake)
+    dbMock.state.tableRows.set(sideSettings, [side('Jon'), side('Heidi', 'right')])
+
+    fake.emit('message', `sleepypod/${ID}/cmd/set-away-mode`, Buffer.from('{"side":"left","awayMode":false}'))
+
+    await vi.waitFor(() => expect(fake.publish.mock.calls.some(([t]) => t === `sleepypod/${ID}/state/left/away`)).toBe(true))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(discovery(fake).size).toBe(0)
+    await shutdownMqttBridge()
   })
 })
 

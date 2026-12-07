@@ -175,6 +175,10 @@ function slugify(input: string): string {
 // Bridge state
 // ---------------------------------------------------------------------------
 
+type SideLabels = Record<'left' | 'right', string>
+
+const DEFAULT_SIDE_LABELS: SideLabels = { left: 'Left', right: 'Right' }
+
 type BridgeRunState = 'stopped' | 'starting' | 'connected' | 'reconnecting' | 'errored'
 
 interface BridgeState {
@@ -192,6 +196,8 @@ interface BridgeState {
   ringingInFlight: Record<'left' | 'right', boolean | null>
   /** Ringing the latest status frame reported, published once nothing is in flight. */
   ringingWanted: Record<'left' | 'right', boolean | null>
+  /** Side names the last discovery publish used for per-side entity names. */
+  sideLabels: SideLabels
 }
 
 const state: BridgeState = {
@@ -206,6 +212,7 @@ const state: BridgeState = {
   lastRinging: { left: null, right: null },
   ringingInFlight: { left: null, right: null },
   ringingWanted: { left: null, right: null },
+  sideLabels: DEFAULT_SIDE_LABELS,
 }
 
 export interface BridgeStatus {
@@ -288,6 +295,17 @@ function haDevice(): HaDiscoveryDevice {
   }
 }
 
+/**
+ * The name each side's entities start with: the side's own name from
+ * side_settings, or "Left" / "Right" when it has none. Two sides with the
+ * same name both fall back, so their entities stay distinguishable.
+ */
+function resolveSideLabels(rows: Array<{ side: string, name?: string | null }>): SideLabels {
+  const label = (side: 'left' | 'right') => rows.find(r => r.side === side)?.name?.trim() || DEFAULT_SIDE_LABELS[side]
+  const labels = { left: label('left'), right: label('right') }
+  return labels.left.toLowerCase() === labels.right.toLowerCase() ? DEFAULT_SIDE_LABELS : labels
+}
+
 function publishHaDiscovery(): void {
   if (!state.resolved?.haDiscovery) return
   const id = deviceId()
@@ -296,7 +314,7 @@ function publishHaDiscovery(): void {
   const haPrefix = process.env.MQTT_HA_DISCOVERY_PREFIX || 'homeassistant'
 
   const climate = (side: 'left' | 'right') => ({
-    name: `${side === 'left' ? 'Left' : 'Right'} side`,
+    name: `${state.sideLabels[side]} side`,
     unique_id: `${id}_${side}_climate`,
     availability_topic: availability,
     payload_available: 'online',
@@ -382,7 +400,8 @@ function publishHaDiscovery(): void {
   )
   // Pump topics — one set per side. RPM + loop temp as measurement sensors;
   // stall / clog as binary sensors with the `problem` device_class so HA
-  // renders them as red alert tiles.
+  // renders them as red alert tiles. These keep "Left" / "Right" whatever
+  // the sides are named: a pump is a part of the pod, not a person's.
   for (const side of ['left', 'right'] as const) {
     const rpmTopic = topic('pump', side, 'rpm')
     const loopTopic = topic('pump', side, 'loop_temp_c')
@@ -451,19 +470,19 @@ function publishHaDiscovery(): void {
   for (const side of ['left', 'right'] as const) {
     safePublish(
       `${haPrefix}/sensor/${id}/${side}_heart_rate/config`,
-      JSON.stringify(sensor(`${side}_heart_rate`, `${side === 'left' ? 'Left' : 'Right'} heart rate`,
+      JSON.stringify(sensor(`${side}_heart_rate`, `${state.sideLabels[side]} heart rate`,
         topic('state', 'biometrics', side), '{{ value_json.heartRate }}', 'bpm')),
       RETAINED_QOS_0,
     )
     safePublish(
       `${haPrefix}/sensor/${id}/${side}_breathing_rate/config`,
-      JSON.stringify(sensor(`${side}_breathing_rate`, `${side === 'left' ? 'Left' : 'Right'} breathing rate`,
+      JSON.stringify(sensor(`${side}_breathing_rate`, `${state.sideLabels[side]} breathing rate`,
         topic('state', 'biometrics', side), '{{ value_json.breathingRate }}', 'br/min')),
       RETAINED_QOS_0,
     )
     safePublish(
       `${haPrefix}/sensor/${id}/${side}_hrv/config`,
-      JSON.stringify(sensor(`${side}_hrv`, `${side === 'left' ? 'Left' : 'Right'} HRV`,
+      JSON.stringify(sensor(`${side}_hrv`, `${state.sideLabels[side]} HRV`,
         topic('state', 'biometrics', side), '{{ value_json.hrv }}', 'ms')),
       RETAINED_QOS_0,
     )
@@ -473,7 +492,7 @@ function publishHaDiscovery(): void {
   // the set time, day, wake window and snooze as attributes), whether it
   // is ringing now, and buttons to snooze or stop it.
   for (const side of ['left', 'right'] as const) {
-    const label = side === 'left' ? 'Left' : 'Right'
+    const label = state.sideLabels[side]
     const alarmTopic = topic('state', side, 'alarm')
     safePublish(
       `${haPrefix}/sensor/${id}/${side}_next_alarm/config`,
@@ -557,7 +576,7 @@ function publishHaDiscovery(): void {
   })
 
   for (const side of ['left', 'right'] as const) {
-    const label = side === 'left' ? 'Left' : 'Right'
+    const label = state.sideLabels[side]
     const awayTopic = topic('state', side, 'away')
     toggle(`${side}_away_mode`, `${label} away mode`, awayTopic, 'awayMode', 'set-away-mode', { side }, {
       json_attributes_topic: awayTopic,
@@ -817,6 +836,7 @@ async function publishSettings(): Promise<void> {
   }).from(deviceSettings).limit(1)
   const sides = await db.select({
     side: sideSettings.side,
+    name: sideSettings.name,
     awayMode: sideSettings.awayMode,
     awayStart: sideSettings.awayStart,
     awayReturn: sideSettings.awayReturn,
@@ -838,6 +858,13 @@ async function publishSettings(): Promise<void> {
       awayStart: row.awayStart,
       awayReturn: row.awayReturn,
     }), RETAINED_QOS_0)
+  }
+  // A side renamed in the app: republish discovery so Home Assistant shows
+  // the new name without waiting for a restart.
+  const labels = resolveSideLabels(sides)
+  if (labels.left !== state.sideLabels.left || labels.right !== state.sideLabels.right) {
+    state.sideLabels = labels
+    publishHaDiscovery()
   }
 }
 
@@ -1100,6 +1127,13 @@ export async function startMqttBridge(): Promise<void> {
     return
   }
 
+  try {
+    state.sideLabels = resolveSideLabels(await db.select({ side: sideSettings.side, name: sideSettings.name }).from(sideSettings))
+  }
+  catch {
+    state.sideLabels = DEFAULT_SIDE_LABELS
+  }
+
   const id = deviceId()
   const availabilityTopic = topic('availability')
   const opts: IClientOptions = {
@@ -1260,5 +1294,6 @@ export const __test__ = {
   deviceId,
   slugify,
   parsePayload,
+  resolveSideLabels,
   state,
 }
