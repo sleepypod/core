@@ -35,6 +35,7 @@
  *   <prefix>/<device-id>/cmd/set-away-mode           — JSON {side, awayMode}
  *   <prefix>/<device-id>/cmd/set-daily-prime         — JSON {primePodDaily?, primePodTime?} (HH:mm)
  *   <prefix>/<device-id>/cmd/set-daily-reboot        — JSON {rebootDaily}
+ *   <prefix>/<device-id>/cmd/reboot                  — JSON {} (or empty payload; ignored when retained)
  *
  * Commands route through the existing tRPC procedures via createCaller, so the
  * Zod input schemas are the single source of truth for argument validation —
@@ -609,6 +610,13 @@ function publishHaDiscovery(): void {
     entity_category: 'config',
   })
 
+  entity('button', 'reboot', 'Reboot', {
+    command_topic: topic('cmd', 'reboot'),
+    payload_press: '{}',
+    device_class: 'restart',
+    entity_category: 'config',
+  })
+
   const versionTopic = topic('state', 'version')
   entity('sensor', 'version', 'Version', {
     state_topic: versionTopic,
@@ -956,7 +964,7 @@ const dailyPrimeCommandSchema = z
   .refine(v => v.primePodDaily !== undefined || v.primePodTime !== undefined, 'primePodDaily or primePodTime is required')
 const dailyRebootCommandSchema = z.object({ rebootDaily: z.boolean() }).strict()
 
-async function handleCommand(verb: string, payload: CommandPayload): Promise<void> {
+async function handleCommand(verb: string, payload: CommandPayload, retained: boolean): Promise<void> {
   // Each device branch hands the payload straight to the tRPC procedure — its
   // Zod schema rejects malformed input. No client-side validation duplicated here.
   const caller = await getCaller()
@@ -990,6 +998,15 @@ async function handleCommand(verb: string, payload: CommandPayload): Promise<voi
     case 'set-daily-reboot':
       await caller.settings.updateDevice(dailyRebootCommandSchema.parse(payload))
       await publishSettings()
+      return
+    case 'reboot':
+      // The broker redelivers a retained message on every connect, so a
+      // retained reboot would reboot the pod each time it came back up.
+      if (retained) {
+        console.warn('[mqtt] ignoring retained reboot command')
+        return
+      }
+      await caller.system.reboot({})
       return
     default:
       console.warn(`[mqtt] unknown command verb: ${verb}`)
@@ -1134,12 +1151,12 @@ export async function startMqttBridge(): Promise<void> {
     if (state.runState === 'connected') state.runState = 'reconnecting'
   })
 
-  client.on('message', (incomingTopic: string, payload: Buffer) => {
+  client.on('message', (incomingTopic: string, payload: Buffer, packet?: { retain?: boolean }) => {
     const cmdPrefix = topic('cmd') + '/'
     if (!incomingTopic.startsWith(cmdPrefix)) return
     const verb = incomingTopic.slice(cmdPrefix.length)
     const parsed = parsePayload(payload)
-    void handleCommand(verb, parsed).catch((err) => {
+    void handleCommand(verb, parsed, packet?.retain === true).catch((err) => {
       console.warn(`[mqtt] command ${verb} failed:`, err instanceof Error ? err.message : err)
     })
   })

@@ -1,6 +1,7 @@
 /**
  * Tests for the system router — internetStatus, setInternetAccess (block/
  * unblock + lock + error wrap), wifiStatus parsing, triggerUpdate spawn,
+ * reboot (delayed, through the job manager),
  * getLogSources active flag, getLogs newest-first reversal + ENOENT fallback,
  * getDiskUsage parse + dev fallback, getStorageBreakdown nullable mounts,
  * getVersion git-info parse + fallback.
@@ -8,13 +9,19 @@
  * child_process.execFile + spawn, fs/promises, and node:fs are mocked.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const recordingMock = vi.hoisted(() => ({
   get: vi.fn(() => ({ loggingMode: 'quiet', debugUntil: null, healthHistory: true, rawArchive: true })),
   set: vi.fn(() => ({ loggingMode: 'off', debugUntil: null, healthHistory: true, rawArchive: true })),
 }))
 vi.mock('@/src/lib/recordingStore', () => ({ getRecordingPolicy: recordingMock.get, setRecordingPolicy: recordingMock.set }))
+
+const schedulerMock = vi.hoisted(() => {
+  const executeReboot = vi.fn(async () => undefined)
+  return { executeReboot, getJobManager: vi.fn(async () => ({ executeReboot })) }
+})
+vi.mock('@/src/scheduler', () => ({ getJobManager: schedulerMock.getJobManager }))
 
 const execMock = vi.hoisted(() => ({
   execFile: vi.fn((..._args: unknown[]) => {
@@ -346,6 +353,57 @@ describe('system.wifiStatus', () => {
       ssid: 'Trailing\\',
       signal: null,
     })
+  })
+})
+
+describe('system.reboot', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    schedulerMock.executeReboot.mockReset().mockResolvedValue(undefined)
+    schedulerMock.getJobManager.mockReset().mockResolvedValue({ executeReboot: schedulerMock.executeReboot })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('responds first, then reboots through the job manager a second later', async () => {
+    const result = await caller.reboot({})
+
+    expect(result).toEqual({
+      triggered: true,
+      message: 'Reboot started. The pod will be unavailable — poll for reconnection.',
+    })
+    expect(schedulerMock.executeReboot).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(999)
+    expect(schedulerMock.executeReboot).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(schedulerMock.executeReboot).toHaveBeenCalledExactlyOnceWith()
+    expect(execMock.spawn).not.toHaveBeenCalled()
+  })
+
+  it('swallows a failed reboot command, which the job manager has already logged', async () => {
+    schedulerMock.executeReboot.mockRejectedValue(new Error('sudo: a password is required'))
+
+    await expect(caller.reboot({})).resolves.toMatchObject({ triggered: true })
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(schedulerMock.executeReboot).toHaveBeenCalledTimes(1)
+  })
+
+  it('wraps a job manager failure as INTERNAL_SERVER_ERROR and schedules nothing', async () => {
+    schedulerMock.getJobManager.mockRejectedValue(new Error('scheduler down'))
+
+    await expect(caller.reboot({})).rejects.toMatchObject({
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Failed to trigger reboot: scheduler down',
+    })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('reports "Unknown error" when the failure is not an Error', async () => {
+    schedulerMock.getJobManager.mockRejectedValue('nope')
+
+    await expect(caller.reboot({})).rejects.toThrow('Failed to trigger reboot: Unknown error')
   })
 })
 

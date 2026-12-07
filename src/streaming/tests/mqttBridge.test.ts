@@ -190,6 +190,7 @@ const settingsMock = vi.hoisted(() => ({
 }))
 const systemMock = vi.hoisted(() => ({
   getVersion: vi.fn<() => Promise<any>>(async () => ({ branch: 'dev', commitHash: 'abc1234', commitTitle: 'title', buildDate: '2026-01-01', version: null })),
+  reboot: vi.fn<(input: unknown) => Promise<undefined>>(async () => undefined),
 }))
 
 // Bed occupancy per side, as the shared virtual sensor reports it.
@@ -291,6 +292,7 @@ beforeEach(() => {
   settingsMock.updateSide.mockReset().mockResolvedValue(undefined)
   settingsMock.updateDevice.mockReset().mockResolvedValue(undefined)
   systemMock.getVersion.mockReset().mockResolvedValue({ branch: 'dev', commitHash: 'abc1234', commitTitle: 'title', buildDate: '2026-01-01', version: null })
+  systemMock.reboot.mockReset().mockResolvedValue(undefined)
   occupancyMock.getOccupancy.mockReset().mockReturnValue({ occupied: false, classification: 'none', available: true })
   alarmStateMock.getActiveAlarmConfig.mockReset().mockReturnValue(null)
 })
@@ -2182,8 +2184,8 @@ describe('mqttBridge — HA discovery payload contents (mutation coverage)', () 
     }
 
     // The #960 entities have their own exact assertions in the last describe block.
-    const later = /\/((left|right)_(away_mode|presence)|priming|prime|prime_daily|prime_daily_time|reboot_daily|version)\/config$/
-    expect(Object.keys(got).filter(t => later.test(t))).toHaveLength(10)
+    const later = /\/((left|right)_(away_mode|presence)|priming|prime|prime_daily|prime_daily_time|reboot_daily|reboot|version)\/config$/
+    expect(Object.keys(got).filter(t => later.test(t))).toHaveLength(11)
     expect(Object.fromEntries(Object.entries(got).filter(([t]) => !later.test(t)))).toEqual(expected)
     await shutdownMqttBridge()
   })
@@ -2869,8 +2871,16 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       })
     })
 
-    it('offers no reboot-now button', () => {
-      expect([...configs.keys()].filter(t => t.includes('reboot'))).toEqual([`homeassistant/switch/${ID}/reboot_daily/config`])
+    it('publishes the reboot button', () => {
+      expect(configs.get(`homeassistant/button/${ID}/reboot/config`)).toEqual({
+        ...BASE,
+        name: 'Reboot',
+        unique_id: `${ID}_reboot`,
+        command_topic: `sleepypod/${ID}/cmd/reboot`,
+        payload_press: '{}',
+        device_class: 'restart',
+        entity_category: 'config',
+      })
     })
   })
 
@@ -3031,14 +3041,54 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
       await shutdownMqttBridge()
     })
 
-    it('has no reboot command', async () => {
+    it.each([
+      ['the button payload', '{}', undefined],
+      ['an empty payload', '', undefined],
+      ['a payload with extra fields', '{"side":"left"}', { retain: false }],
+    ])('reboot reboots the pod on %s', async (_label, body, packet) => {
+      const fake = await connect(false)
+      await settle(fake)
+
+      fake.emit('message', `sleepypod/${ID}/cmd/reboot`, Buffer.from(body), packet)
+
+      await vi.waitFor(() => expect(systemMock.reboot).toHaveBeenCalledExactlyOnceWith({}))
+      expect(settingsMock.updateDevice).not.toHaveBeenCalled()
+      expect(fake.publish).not.toHaveBeenCalled()
+      await shutdownMqttBridge()
+    })
+
+    it('ignores a retained reboot, which the broker would redeliver on every connect', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const fake = await connect(false)
+      await settle(fake)
+
+      fake.emit('message', `sleepypod/${ID}/cmd/reboot`, Buffer.from('{}'), { retain: true })
+
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] ignoring retained reboot command'))
+      expect(systemMock.reboot).not.toHaveBeenCalled()
+      warn.mockRestore()
+      await shutdownMqttBridge()
+    })
+
+    it('still runs other commands when they arrive retained', async () => {
+      const fake = await connect(false)
+      await settle(fake)
+
+      fake.emit('message', `sleepypod/${ID}/cmd/start-priming`, Buffer.from('{}'), { retain: true })
+
+      await vi.waitFor(() => expect(deviceMock.startPriming).toHaveBeenCalledWith({}))
+      await shutdownMqttBridge()
+    })
+
+    it('logs a reboot the procedure refuses', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      systemMock.reboot.mockRejectedValue(new Error('Failed to trigger reboot: scheduler down'))
       const fake = await connect(false)
       await settle(fake)
 
       fake.emit('message', `sleepypod/${ID}/cmd/reboot`, Buffer.from('{}'))
 
-      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] unknown command verb: reboot'))
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[mqtt] command reboot failed:', 'Failed to trigger reboot: scheduler down'))
       warn.mockRestore()
       await shutdownMqttBridge()
     })

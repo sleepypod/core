@@ -19,8 +19,13 @@ import {
 import { getServerPerformance } from '@/src/lib/serverPerformance'
 import { getNatsSourceStats, getSensorFrameTimes, readNatsSubjectPrefix } from '@/src/streaming/piezoStream'
 import { isWanBlocked, setInternetAccess } from '@/src/hardware/internetAccess'
+import { getJobManager } from '@/src/scheduler'
 
 const execFileAsync = promisify(execFile)
+
+// Long enough for the reboot mutation's response to leave before systemd
+// stops the server.
+const REBOOT_DELAY_MS = 1000
 
 /**
  * Probe the pod's firmware footprint for `getSensorSource`. Each probe maps a
@@ -180,6 +185,7 @@ async function archiveSize(path: string): Promise<{ usedBytes: number, fileCount
  * - `internetStatus`     — check if WAN is blocked
  * - `setInternetAccess`  — toggle WAN block on/off
  * - `triggerUpdate`       — kick off sp-update (or a deploy-driven install)
+ * - `reboot`              — reboot the pod now
  */
 const flashWindow = z.object({ hours: z.number(), coveredHours: z.number(), bytes: z.number(), bytesPerDay: z.number().nullable() })
 
@@ -334,6 +340,40 @@ export const systemRouter = router({
         throw new TRPCError({
           code: 'INTERNAL_SERVER_ERROR',
           message: `Failed to trigger update: ${error instanceof Error ? error.message : 'Unknown error'}`,
+          cause: error,
+        })
+      }
+    }),
+
+  /**
+   * Reboot the pod now, through the same command as the daily reboot job.
+   * The reboot starts after the response is sent, so a failure (e.g. a missing
+   * sudoers rule) reaches the journal, not the caller.
+   */
+  reboot: publicProcedure
+    .meta({ openapi: { method: 'POST', path: '/system/reboot', protect: false, tags: ['System'] } })
+    .input(z.object({}))
+    .output(z.object({
+      triggered: z.boolean(),
+      message: z.string(),
+    }))
+    .mutation(async () => {
+      try {
+        const jobManager = await getJobManager()
+        setTimeout(() => {
+          // executeReboot logs its own failure.
+          jobManager.executeReboot().catch(() => {})
+        }, REBOOT_DELAY_MS)
+
+        return {
+          triggered: true,
+          message: 'Reboot started. The pod will be unavailable — poll for reconnection.',
+        }
+      }
+      catch (error) {
+        throw new TRPCError({
+          code: 'INTERNAL_SERVER_ERROR',
+          message: `Failed to trigger reboot: ${error instanceof Error ? error.message : 'Unknown error'}`,
           cause: error,
         })
       }

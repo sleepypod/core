@@ -1051,7 +1051,7 @@ export class JobManager {
    * system.triggerUpdate. `-n` makes sudo fail loudly rather than prompt when
    * the rule is absent.
    */
-  private async executeReboot(): Promise<void> {
+  async executeReboot(): Promise<void> {
     const { exec } = await import('child_process')
     return new Promise((resolve, reject) => {
       exec('sudo -n systemctl reboot', (error) => {

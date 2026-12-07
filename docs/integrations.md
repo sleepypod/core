@@ -143,6 +143,7 @@ both are on.
 | `<prefix>/<device-id>/cmd/set-away-mode` | broker → pod | `{"side","awayMode"}` |
 | `<prefix>/<device-id>/cmd/set-daily-prime` | broker → pod | `{"primePodDaily?","primePodTime?"}` (at least one; time as `HH:mm`) |
 | `<prefix>/<device-id>/cmd/set-daily-reboot` | broker → pod | `{"rebootDaily"}` |
+| `<prefix>/<device-id>/cmd/reboot` | broker → pod | `{}` (reboots the pod now; ignored when retained) |
 
 With Home Assistant discovery on, each side also gets a **Next alarm**
 sensor (a timestamp: when that side's alarm next goes off, in the pod's
@@ -171,10 +172,10 @@ Home Assistant discovery also adds:
 | **Prime daily** | switch | Daily prime on or off. The pod also reboots an hour before a daily prime |
 | **Prime daily time** | text | `HH:mm`, 24-hour, in the pod's timezone |
 | **Reboot daily** | switch | Daily reboot on or off; the reboot time is an attribute and is set in the app |
+| **Reboot** | button (restart) | Reboots the pod now (`cmd/reboot`). Heating, cooling and any running alarm or prime stop until the pod is back up |
 | **Version** | sensor (diagnostic) | The sleepypod release, or the commit of a branch build |
 
-There is no reboot-now command, and the pod's firmware version is not
-published.
+The pod's firmware version is not published.
 
 Commands route through the same tRPC procedures the iOS app calls, so Zod
 input schemas validate every payload — the bridge cannot accidentally
