@@ -134,6 +134,7 @@ both are on.
 | `<prefix>/<device-id>/state/<side>/presence` | pod → broker | `{"ts", "occupied", "classification": "person"\|"light"\|"none", "available"}` |
 | `<prefix>/<device-id>/state/maintenance` | pod → broker | `{"ts", "primePodDaily", "primePodTime": "HH:mm", "rebootDaily", "rebootTime": "HH:mm"}` |
 | `<prefix>/<device-id>/state/version` | pod → broker | `{"version": <vX.Y.Z\|null>, "branch", "commitHash", "commitTitle", "buildDate"}` (the sleepypod build) |
+| `<prefix>/<device-id>/state/firmware` | pod → broker | `{"version": "<40-char hex>"}` (the pod firmware build hash from `/etc/rat_version`; not published when it cannot be read) |
 | `<prefix>/<device-id>/cmd/set-temperature` | broker → pod | `{"side","temperature","duration?"}` |
 | `<prefix>/<device-id>/cmd/set-power` | broker → pod | `{"side","powered","temperature?"}` |
 | `<prefix>/<device-id>/cmd/set-alarm` | broker → pod | `{"side","vibrationIntensity","vibrationPattern","duration"}` |
@@ -172,9 +173,9 @@ Home Assistant discovery also adds:
 | **Prime daily time** | text | `HH:mm`, 24-hour, in the pod's timezone |
 | **Reboot daily** | switch | Daily reboot on or off; the reboot time is an attribute and is set in the app |
 | **Version** | sensor (diagnostic) | The sleepypod release, or the commit of a branch build |
+| **Firmware** | sensor (diagnostic) | The pod firmware's build hash, as Settings → Device shows it. Unknown when the pod reports none |
 
-There is no reboot-now command, and the pod's firmware version is not
-published.
+There is no reboot-now command.
 
 Commands route through the same tRPC procedures the iOS app calls, so Zod
 input schemas validate every payload — the bridge cannot accidentally

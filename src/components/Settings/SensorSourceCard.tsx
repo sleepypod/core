@@ -68,7 +68,19 @@ export function SensorSourceCard() {
         right={<StatusDot tone={verdict.tone} label={verdict.status} mono />}
       />
 
-      <SettingRow label="Firmware" sub={firmware.probed ? firmware.detail : 'Not running on a pod — no firmware detected.'}>
+      <SettingRow
+        label={(
+          <>
+            Firmware
+            {firmware.version && (
+              <span className="font-mono text-xs text-fg-2" title={firmware.version} data-testid="firmware-version">
+                {firmware.version.slice(0, 12)}
+              </span>
+            )}
+          </>
+        )}
+        sub={firmware.probed ? firmware.detail : 'Not running on a pod — no firmware detected.'}
+      >
         <span className="font-mono text-[13px]" data-testid="firmware-generation">
           {firmware.probed ? firmware.label : '—'}
         </span>
