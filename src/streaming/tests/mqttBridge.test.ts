@@ -2780,8 +2780,20 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
     })
 
     it.each([['left', 'Left'], ['right', 'Right']] as const)('publishes the %s presence binary sensor', (side, label) => {
+      // Its own availability on top of the bridge's: unavailable, not "off",
+      // while occupancy can't be sensed and nothing moved.
       expect(configs.get(`homeassistant/binary_sensor/${ID}/${side}_presence/config`)).toEqual({
-        ...BASE,
+        device: DEVICE,
+        availability: [
+          { topic: AVAIL, payload_available: 'online', payload_not_available: 'offline' },
+          {
+            topic: `sleepypod/${ID}/state/${side}/presence`,
+            value_template: '{{ \'online\' if value_json.available or value_json.occupied else \'offline\' }}',
+            payload_available: 'online',
+            payload_not_available: 'offline',
+          },
+        ],
+        availability_mode: 'all',
         name: `${label} presence`,
         unique_id: `${ID}_${side}_presence`,
         state_topic: `sleepypod/${ID}/state/${side}/presence`,
@@ -2889,6 +2901,15 @@ describe('mqttBridge — away, presence, priming, daily prime / reboot and versi
         icon: 'mdi:chip',
         entity_category: 'diagnostic',
       })
+    })
+
+    it('gives only the presence sensors an availability of their own', () => {
+      for (const [t, cfg] of configs) {
+        const presence = /_presence\/config$/.test(t)
+        expect('availability' in cfg).toBe(presence)
+        expect('availability_mode' in cfg).toBe(presence)
+        expect(cfg.availability_topic).toBe(presence ? undefined : AVAIL)
+      }
     })
 
     it('offers no reboot-now button', () => {
