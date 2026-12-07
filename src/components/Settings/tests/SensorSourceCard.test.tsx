@@ -33,6 +33,7 @@ const natsPod = {
     detail: 'New firmware publishes frames to NATS.',
     expectedTransport: 'nats',
     probed: true,
+    version: 'cb31cf9d05e15197723d53491dd99d27331a0357',
     signals: { natsUnitInstalled: true, natsServerActive: true, jetstreamDirPresent: true, biometricsTmpfsMounted: false, frankShimRoutesTmpfs: false, frankServiceRoutesTmpfs: false },
   },
   stream: { source: 'nats', override: null, legacyNatsDisabled: false, lastFrameAtMs: 1_000, lastFrameAgeMs: 3_000, lastFrameType: 'capSense', firstFrameMs: 1200, uptimeSeconds: 900 },
@@ -66,6 +67,20 @@ it('shows the firmware generation, the selected source and frame freshness', () 
   expect(screen.getByText('capSense frame')).toBeTruthy()
   expect(screen.getByText('Live')).toBeTruthy()
   expect(screen.queryByTestId('source-note')).toBeNull()
+})
+
+it('shows the short firmware version with the full hash as its title', () => {
+  render(<SensorSourceCard />)
+  const version = screen.getByTestId('firmware-version')
+  expect(version.textContent).toBe('cb31cf9d05e1')
+  expect(version.getAttribute('title')).toBe('cb31cf9d05e15197723d53491dd99d27331a0357')
+})
+
+it('omits the firmware version when the pod reports none', () => {
+  mock.data = { ...natsPod, firmware: { ...natsPod.firmware, version: null } }
+  render(<SensorSourceCard />)
+  expect(screen.queryByTestId('firmware-version')).toBeNull()
+  expect(screen.getByText('Firmware')).toBeTruthy()
 })
 
 it('explains a fallback to .RAW on NATS firmware and marks a stall', () => {
