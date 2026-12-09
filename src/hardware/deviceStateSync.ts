@@ -225,13 +225,20 @@ export class DeviceStateSync {
     // expectedActive mid-session).
     const durationExpired = sideStatus.targetLevel === 0
       || this.hasConfirmedSessionEnd(side, now.getTime())
-    const isNowPowered = !durationExpired
-
+    // A non-neutral target with no countdown proves nothing on its own. The
+    // firmware restores its last target with heatTime=0 when it boots (the
+    // pod reboots itself before the daily prime), and some firmware reports
+    // heatTime=0 throughout a real session. Reading that as "on" recorded a
+    // bed that was off as powered, and the temperature controller then
+    // energized it at the schedule's last setpoint for the default eight
+    // hours. Keep the recorded power state instead: a session this process
+    // started, or one recorded before a restart, stays on; an off bed stays
+    // off.
+    const retainedTarget = !durationExpired && sideStatus.heatingDuration <= 0
     const skipPoweredFields = isSideRecentlyMutated(side)
-    // When duration has expired, clear the target temperature so the UI
-    // doesn't show a stale "warming to X°F" when the pod is actually neutral.
-    const targetTemp = durationExpired ? null : sideStatus.targetTemperature
 
+    let isNowPowered = !durationExpired
+    let targetTemp: number | null = null
     db.transaction((tx) => {
       const [prev] = tx
         .select({
@@ -245,6 +252,10 @@ export class DeviceStateSync {
         .all()
 
       const wasPowered = prev?.isPowered ?? false
+      if (retainedTarget) isNowPowered = wasPowered
+      // When regulation has ended, clear the target temperature so the UI
+      // doesn't show a stale "warming to X°F" when the pod is actually neutral.
+      targetTemp = isNowPowered ? sideStatus.targetTemperature : null
       let poweredOnAt = prev?.poweredOnAt ?? null
 
       if (!wasPowered && isNowPowered) {
