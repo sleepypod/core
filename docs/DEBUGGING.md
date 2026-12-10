@@ -40,7 +40,9 @@ If heart rate and breathing never appear (for example a Pod 2 cover on a Pod 3
 hub, which sends `piezo-sub` records), run the guided piezo capture. It records
 an empty bed, then someone lying on each side, reports whether each piezo
 responds to a body, and bundles the captures with the module logs and a regular
-`sp-bundle-logs` bundle:
+`sp-bundle-logs` bundle. It reads sensor data from NATS, so it needs firmware
+that publishes there (current Pod 3 hub, Pod 4 and Pod 5 firmware); on an older
+`.RAW`-only pod the capture fails and the bundle carries only the logs:
 
 ```bash
 sp-piezo-diag                  # three 90 s phases; press Enter between them

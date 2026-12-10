@@ -529,6 +529,25 @@ describe('piezoStream — decodeSensorFrames', () => {
     }])
   })
 
+  it('converts a piezo-sub record with no timestamp, a missing side and no gain', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_765_100_000_500)
+    const inner = Buffer.from(innerEncoder.encode({
+      type: 'piezo-sub',
+      right: { samples: Buffer.from(new Uint16Array([2048, 2048]).buffer) },
+    }))
+
+    expect(decodeSensorFrames(inner)).toEqual([{
+      type: 'piezo-dual',
+      ts: 1_765_100_000,
+      freq: 500,
+      left1: [],
+      right1: [0],
+      source: 'piezo-sub',
+      sourceGain: { left: null, right: null },
+    }])
+    now.mockRestore()
+  })
+
   it('turns missing, empty, and partial int32 buffers into empty arrays', () => {
     expect(int32BufferToArray(undefined)).toEqual([])
     expect(int32BufferToArray(Buffer.alloc(0))).toEqual([])

@@ -542,6 +542,7 @@ def main() -> None:
         vitals_router.tick()
         beat_front.tick()
 
+    piezo_sub_skipped = False
     try:
         for record in follower.read_records(on_poll=poll):
             rtype = record.get("type")
@@ -561,6 +562,17 @@ def main() -> None:
                 continue
 
             if rtype != "piezo-dual":
+                continue
+
+            # Pod 2 cover records (piezo-sub, converted in common.dialect) feed
+            # calibration and the waveform only. Their 12-bit counts have no
+            # established scale, and presence can enter on rhythm alone, so
+            # noise could still produce vitals. Skip them until a cover whose
+            # piezo responds to a body sets the scale (#959).
+            if record.get("source") == "piezo-sub":
+                if not piezo_sub_skipped:
+                    piezo_sub_skipped = True
+                    log.warning("Pod 2 cover piezo (piezo-sub): vitals not computed yet, see #959")
                 continue
 
             # Each record contains ~500 int32 samples per channel

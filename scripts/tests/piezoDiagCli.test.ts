@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
@@ -68,6 +68,27 @@ it('still bundles what it has when the capture fails, and reports the failure', 
   expect(result.status).toBe(1)
   expect(result.stderr).toContain('Capture did not finish')
   expect(bundleEntries()).toContain('./journals/sleepypod-sleep-detector.log')
+})
+
+it('keeps the capture inside the bundle even when --out is passed', () => {
+  const result = run(['--out', join(root, 'elsewhere')])
+  expect(result.status, result.stderr).toBe(0)
+  expect(readFileSync(join(root, 'args.log'), 'utf8').trim().split('\n').slice(-4)[1]).toMatch(/sleepypod-piezo-diag\.[^/]+\/piezo$/)
+  expect(bundleEntries()).toContain('./piezo/report.json')
+})
+
+it('flags a failed support bundle without dropping the capture', () => {
+  writeFileSync(join(root, 'bin', 'sp-bundle-logs'), '#!/bin/bash\necho "tar failed"\nexit 1\n', { mode: 0o755 })
+  const result = run()
+  expect(result.status).toBe(3)
+  expect(result.stderr).toContain('The regular support bundle failed')
+  expect(bundleEntries()).toContain('./piezo/report.json')
+})
+
+it('writes the archive readable by its owner only', () => {
+  expect(run().status).toBe(0)
+  const tarball = readdirSync(root).find(name => name.startsWith('sleepypod-piezo-diag-'))
+  expect(statSync(join(root, String(tarball))).mode & 0o077).toBe(0)
 })
 
 it('explains a missing module Python instead of failing obscurely', () => {

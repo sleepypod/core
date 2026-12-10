@@ -69,15 +69,21 @@ async def capture(seconds: float, out_path: Path, server: str) -> int:
 
     nc = await nats.connect(server, connect_timeout=5, max_reconnect_attempts=3)
     count = 0
+    errors = []
     with gzip.open(out_path, "wt") as out:
         async def handler(msg):
             nonlocal count
-            count += 1
-            out.write(json.dumps({
-                "t": time.time(),
-                "subject": msg.subject,
-                "payload": base64.b64encode(msg.data).decode(),
-            }) + "\n")
+            # nats-py only logs callback exceptions, so keep the first one
+            # and fail the capture instead of saving a silently short file.
+            try:
+                out.write(json.dumps({
+                    "t": time.time(),
+                    "subject": msg.subject,
+                    "payload": base64.b64encode(msg.data).decode(),
+                }) + "\n")
+                count += 1
+            except Exception as e:
+                errors.append(e)
 
         for subject in SUBJECTS:
             await nc.subscribe(subject, cb=handler)
@@ -88,6 +94,8 @@ async def capture(seconds: float, out_path: Path, server: str) -> int:
             await asyncio.sleep(1)
         print()
         await nc.drain()
+    if errors:
+        raise RuntimeError(f"could not save {len(errors)} message(s): {errors[0]}")
     return count
 
 
@@ -243,12 +251,19 @@ def capsense_stats(records: list) -> dict:
 
 def analyse_phase(records: list) -> dict:
     piezo = [r for r in records if str(r.get("type", "")).startswith("piezo")]
+    # Firmware can publish the same frames on raw.* and rawmem.*; pooling both
+    # would count every sample twice. Keep the busiest piezo subject.
+    piezo_subjects = sorted({r["_subject"] for r in piezo})
+    if len(piezo_subjects) > 1:
+        busiest = max(piezo_subjects, key=lambda sub: sum(r["_subject"] == sub for r in piezo))
+        piezo = [r for r in piezo if r["_subject"] == busiest]
     types = sorted({str(r.get("type")) for r in records})
     piezo_types = sorted({str(r.get("type")) for r in piezo})
     result: dict = {
         "record_types": types,
         "piezo_types": piezo_types,
-        "piezo_subjects": sorted({r["_subject"] for r in piezo}),
+        "piezo_subjects": piezo_subjects,
+        "piezo_subject_used": piezo[0]["_subject"] if piezo else None,
         "piezo_freq": sorted({str(r.get("freq")) for r in piezo}),
         "piezo_part": sorted({str(r.get("part")) for r in piezo if "part" in r}),
         "capsense": capsense_stats(records),
@@ -306,7 +321,10 @@ def verdicts(phases: dict) -> list:
     empty = phases.get("empty")
     for occupied in ("left", "right"):
         phase = phases.get(occupied)
-        if not phase or "left" not in phase:
+        if not phase:
+            continue
+        if "left" not in phase:
+            lines.append(f"{occupied.upper()} occupied: no piezo records captured")
             continue
         sig = phase[occupied]["signal"]
         base = empty[occupied]["signal"] if empty and occupied in empty else None
@@ -316,15 +334,26 @@ def verdicts(phases: dict) -> list:
         cap_now = phase["capsense"].get(occupied, {})
         cap_base = (empty or {}).get("capsense", {}).get(occupied, {})
         cap_delta = {ch: round(cap_now[ch] - cap_base[ch], 1) for ch in cap_now if ch in cap_base}
-        responds = (ratio is not None and ratio >= 2) or (sig["heart_rate_r"] or 0) >= 0.3
+        r_now = sig["heart_rate_r"] or 0
+        r_base = (base or {}).get("heart_rate_r") or 0
         lines.append(
             f"{occupied.upper()} occupied: heartbeat-band energy x{ratio:.2f} vs empty" if ratio is not None
             else f"{occupied.upper()} occupied: no empty-bed baseline")
         lines.append(
-            f"  heart rate {sig['heart_rate_bpm']} bpm (r={sig['heart_rate_r']}), "
+            f"  heart rate {sig['heart_rate_bpm']} bpm (r={sig['heart_rate_r']}, empty bed r={r_base or 'n/a'}), "
             f"breathing {sig['breathing_rate_bpm']} /min")
         lines.append(f"  capacitance change vs empty: {cap_delta or 'n/a'}")
-        lines.append("  => piezo RESPONDS to a body" if responds else "  => piezo shows NO clear body signal")
+        if not sig["seconds"]:
+            lines.append("  => NO usable samples on this side; nothing measured")
+        elif ratio is None:
+            # Steady interference (a pump, mains hum) is periodic too, so a
+            # rhythm means nothing without an empty bed to compare against.
+            periodic = "periodic activity present" if r_now >= 0.3 else "no periodic activity"
+            lines.append(f"  => {periodic}; capture an empty bed to tell whether it is a body")
+        elif ratio >= 2 or (r_now >= 0.3 and r_now - r_base >= 0.2):
+            lines.append("  => piezo RESPONDS to a body")
+        else:
+            lines.append("  => piezo shows NO clear body signal")
     return lines
 
 

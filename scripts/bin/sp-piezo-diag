@@ -47,16 +47,23 @@ if [ ! -f "$SCRIPT" ]; then
   exit 1
 fi
 
+# Raw sensor captures: keep the staging files and the archive private.
+umask 077
 TS="$(date +%Y%m%d-%H%M%S)"
-STAGE="$(mktemp -d -t sleepypod-piezo-diag.XXXXXX)"
+if ! STAGE="$(mktemp -d -t sleepypod-piezo-diag.XXXXXX)" || [ -z "$STAGE" ]; then
+  echo "Cannot create a staging directory under ${TMPDIR:-/tmp}." >&2
+  exit 1
+fi
 OUT="${TMPDIR:-/tmp}/sleepypod-piezo-diag-${TS}.tar.gz"
 trap 'rm -rf "$STAGE"' EXIT
 
 echo "sleepypod piezo diagnostic"
 echo "Follow the prompts. Each phase records for a minute or two; keep still while it runs."
 
+# --out and --db go last so they win over any passed in: the archive only
+# packs the staging directory.
 SLEEPYPOD_MODULES_DIR="$MODULES_DIR" "$PYTHON" "$SCRIPT" \
-  --out "$STAGE/piezo" --db "$DATA_DIR/biometrics.db" "$@"
+  "$@" --out "$STAGE/piezo" --db "$DATA_DIR/biometrics.db"
 status=$?
 if [ "$status" -ne 0 ]; then
   echo "Capture did not finish (exit $status); bundling what there is." >&2
@@ -72,8 +79,13 @@ journalctl -u sleepypod.service -b --no-pager 2>/dev/null \
   | grep -iE "sensorStream|piezo|nats" | tail -n 200 > "$STAGE/journals/sleepypod-sensors.log"
 
 echo "Adding the regular support bundle…"
-bundle_out="$(TMPDIR="$STAGE" sp-bundle-logs 2>&1 | tail -n 5)"
-echo "$bundle_out" > "$STAGE/sp-bundle-logs.txt"
+bundle_out="$(TMPDIR="$STAGE" sp-bundle-logs 2>&1)"
+bundle_status=$?
+echo "$bundle_out" | tail -n 5 > "$STAGE/sp-bundle-logs.txt"
+if [ "$bundle_status" -ne 0 ]; then
+  echo "The regular support bundle failed (exit $bundle_status); the piezo capture is still included." >&2
+  [ "$status" -eq 0 ] && status=3
+fi
 
 if ! tar -czf "$OUT" -C "$STAGE" .; then
   echo "Error: failed to create $OUT" >&2

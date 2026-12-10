@@ -14,6 +14,9 @@ export function subscribeProspectiveFrames(listener: Listener) {
 
 export function publishProspectiveFrame(frame: Record<string, unknown>, backlog: boolean, observedAtMs: number) {
   if (backlog || (frame.type !== 'piezo-dual' && frame.type !== 'frzHealth')) return
+  // Pod 2 cover piezo has no established scale yet (#959); keep it out of
+  // biometric evaluation, as the piezo-processor does.
+  if (frame.source === 'piezo-sub') return
   // A backward wall-clock step (NTP/RTC correction) must not reorder the
   // retained replay window; observed time only moves forward.
   const monotonicMs = Math.max(observedAtMs, globalState.__sleepypodProspectiveObservedAtMs ?? 0)

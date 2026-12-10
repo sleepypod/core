@@ -43,7 +43,7 @@ def pulse(seconds, bpm, amplitude):
     return amplitude * beats + 3 * np.sin(2 * np.pi * 0.25 * t)
 
 
-def write_capture(path, seconds, left_extra=None, cap_left=3000):
+def write_capture(path, seconds, left_extra=None, cap_left=3000, subjects=('rawmem',)):
     with gzip.open(path, 'wt') as f:
         for s in range(seconds):
             sl = slice(s * 1000, (s + 1) * 1000)
@@ -53,9 +53,10 @@ def write_capture(path, seconds, left_extra=None, cap_left=3000):
                         {'type': 'capSense', 'ts': 1765100000 + s,
                          'left': {'out': cap_left, 'cen': cap_left, 'in': cap_left, 'status': 'good'},
                          'right': {'out': 3000, 'cen': 3000, 'in': 3000, 'status': 'good'}}):
-                subject = 'rawmem.sens.piezo' if rec['type'] == 'piezo-sub' else 'rawmem.sens.capsense'
-                f.write(json.dumps({'t': 0, 'subject': subject,
-                                    'payload': base64.b64encode(cbor2.dumps(rec)).decode()}) + '\n')
+                for prefix in subjects:
+                    subject = f'{prefix}.sens.piezo' if rec['type'] == 'piezo-sub' else f'{prefix}.sens.capsense'
+                    f.write(json.dumps({'t': 0, 'subject': subject,
+                                        'payload': base64.b64encode(cbor2.dumps(rec)).decode()}) + '\n')
 
 
 class AnalysisTests(unittest.TestCase):
@@ -100,6 +101,30 @@ class AnalysisTests(unittest.TestCase):
     def test_an_empty_bed_shows_no_body_signal(self):
         phases = {'empty': self.analyse('empty'), 'left': self.analyse('empty')}
         self.assertIn('  => piezo shows NO clear body signal', diag.verdicts(phases))
+
+    def test_steady_interference_in_both_phases_is_not_a_body(self):
+        hum = 30 * np.sin(2 * np.pi * 5 * np.arange(60_000) / 1000)
+        write_capture(self.out / 'capture-empty.ndjson.gz', 60, left_extra=hum)
+        write_capture(self.out / 'capture-left.ndjson.gz', 60, left_extra=hum)
+        phases = {'empty': self.analyse('empty'), 'left': self.analyse('left')}
+        self.assertGreater(phases['left']['left']['signal']['heart_rate_r'], 0.3)
+        self.assertIn('  => piezo shows NO clear body signal', diag.verdicts(phases))
+
+    def test_rhythm_without_an_empty_bed_is_not_attributed_to_a_body(self):
+        lines = diag.verdicts({'left': self.analyse('left')})
+        self.assertIn('  => periodic activity present; capture an empty bed to tell whether it is a body', lines)
+
+    def test_frames_on_both_subject_prefixes_are_counted_once(self):
+        write_capture(self.out / 'capture-empty.ndjson.gz', 30, subjects=('raw', 'rawmem'))
+        empty = self.analyse('empty')
+        self.assertEqual(empty['piezo_subjects'], ['raw.sens.piezo', 'rawmem.sens.piezo'])
+        self.assertEqual(empty['left']['signal']['seconds'], 30.0)
+
+    def test_a_side_without_samples_is_reported_as_unmeasured(self):
+        empty, left = self.analyse('empty'), self.analyse('left')
+        left['left']['signal'] = diag.signal_stats([], 'left')
+        lines = diag.verdicts({'empty': empty, 'left': left})
+        self.assertIn('  => NO usable samples on this side; nothing measured', lines)
 
 
 if __name__ == '__main__':
