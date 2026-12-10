@@ -33,6 +33,7 @@ import struct
 import sys
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import cbor2
 import numpy as np
@@ -362,7 +363,9 @@ def verdicts(phases: dict) -> list:
 def pipeline_state(db_path: str) -> dict:
     state: dict = {"db": db_path}
     try:
-        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
+        # Quote the path: a custom data directory may contain URI characters
+        # such as "#" or "?", which would otherwise drop "mode=ro".
+        conn = sqlite3.connect(f"file:{quote(db_path)}?mode=ro", uri=True, timeout=5)
     except Exception as e:
         state["error"] = str(e)
         return state
@@ -385,6 +388,17 @@ def pipeline_state(db_path: str) -> dict:
     finally:
         conn.close()
     return state
+
+
+def _json_safe(value):
+    """NaN (a side too short to measure) as null, so report.json stays valid JSON."""
+    if isinstance(value, float) and math.isnan(value):
+        return None
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    return value
 
 
 # ── main ─────────────────────────────────────────────────────────────────────
@@ -438,7 +452,7 @@ def main() -> int:
         "verdicts": verdicts(results),
         "pipeline": pipeline_state(args.db),
     }
-    (out / "report.json").write_text(json.dumps(report, indent=2, default=str))
+    (out / "report.json").write_text(json.dumps(_json_safe(report), indent=2, default=str, allow_nan=False))
 
     print("\n── summary ──")
     for phase, res in results.items():

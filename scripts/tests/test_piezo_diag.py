@@ -120,6 +120,23 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(empty['piezo_subjects'], ['raw.sens.piezo', 'rawmem.sens.piezo'])
         self.assertEqual(empty['left']['signal']['seconds'], 30.0)
 
+    def test_report_is_strict_json_and_reads_a_database_under_an_awkward_path(self):
+        import json as _json
+        import sqlite3
+        db = self.out / 'data #1' / 'biometrics.db'
+        db.parent.mkdir()
+        conn = sqlite3.connect(db)
+        conn.executescript(
+            'CREATE TABLE vitals (side TEXT, timestamp INTEGER);'
+            'CREATE TABLE calibration_runs (side TEXT, sensor_type TEXT, status TEXT, error_message TEXT,'
+            ' quality_score REAL, created_at INTEGER);'
+            'CREATE TABLE calibration_profiles (side TEXT, sensor_type TEXT, status TEXT, parameters TEXT,'
+            ' quality_score REAL, created_at INTEGER);')
+        conn.close()
+        self.assertEqual(diag.pipeline_state(str(db))['vitals_last_24h'], {})
+        safe = diag._json_safe({'a': [float('nan'), 1.5], 'b': {'c': float('nan')}})
+        self.assertEqual(_json.loads(_json.dumps(safe, allow_nan=False)), {'a': [None, 1.5], 'b': {'c': None}})
+
     def test_a_side_without_samples_is_reported_as_unmeasured(self):
         empty, left = self.analyse('empty'), self.analyse('left')
         left['left']['signal'] = diag.signal_stats([], 'left')
