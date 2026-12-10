@@ -46,6 +46,8 @@ export function useSideTemperature(
   refetch: () => unknown,
   /** A notice blocks this side: a −/+ step still waiting to send is dropped. */
   blocked = false,
+  /** Also bound the hardware run to the hold, so the side powers off when it ends. */
+  offWhenHoldEnds = false,
 ): SideTemperature {
   const setTempMutation = trpc.device.setTemperature.useMutation()
   const setPowerMutation = trpc.device.setPower.useMutation()
@@ -60,14 +62,18 @@ export function useSideTemperature(
   const commitTemp = useCallback((f: number) => {
     commitTarget(f)
     mutateTemp(
-      // 30 min is the server default; only send an explicit override.
-      { side, temperature: f, ...(holdMinutes === 30 ? {} : { holdMinutes }) },
+      offWhenHoldEnds
+        // A hold only decides who owns the target. `duration` (seconds) is the
+        // hardware cutoff; without it the side keeps running after the hold.
+        ? { side, temperature: f, holdMinutes, duration: holdMinutes * 60 }
+        // 30 min is the server default; only send an explicit override.
+        : { side, temperature: f, ...(holdMinutes === 30 ? {} : { holdMinutes }) },
       {
         onSettled: () => { void refetch() },
         onError: () => discardTarget(),
       },
     )
-  }, [side, holdMinutes, refetch, commitTarget, discardTarget, mutateTemp])
+  }, [side, holdMinutes, offWhenHoldEnds, refetch, commitTarget, discardTarget, mutateTemp])
 
   const stepTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => {

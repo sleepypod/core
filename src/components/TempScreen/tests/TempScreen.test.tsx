@@ -262,8 +262,8 @@ describe('TempScreen', () => {
     const left = card(screen, 'Jon (left)')
     expect(left.getByRole('switch', { name: /Jon/ }).getAttribute('aria-checked')).toBe('true')
     expect(left.getByTestId('side-away').textContent).toBe('AWAY')
-    expect((left.getByRole('switch') as HTMLButtonElement).disabled).toBe(true)
-    expect((card(screen, 'Heidi (right)').getByRole('switch') as HTMLButtonElement).disabled).toBe(true)
+    expect((left.getByRole('switch', { name: /Away mode/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((card(screen, 'Heidi (right)').getByRole('switch', { name: /Away mode/ }) as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('an away side that is off reads Off with a Turn on button', () => {
@@ -419,6 +419,20 @@ describe('TempScreen', () => {
     expect((card(screen, 'Heidi (right)').getByRole('combobox', { name: 'Temperature hold duration' }) as HTMLSelectElement).value).toBe('120')
     tap(left.getByRole('button', { name: 'Warmer' }))
     expect(m.setTemp).toHaveBeenCalledWith({ side: 'left', temperature: 77, holdMinutes: 120 }, expect.anything())
+  })
+
+  it('adds a matching hardware duration once "Turn off when hold ends" is on', () => {
+    const screen = render(<TempScreen />)
+    const left = card(screen, 'Jon (left)')
+    const toggle = left.getByRole('switch', { name: 'Turn off when hold ends' })
+    // Off by default: the adjustment carries no hardware duration.
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    fireEvent.change(left.getByRole('combobox', { name: 'Temperature hold duration' }), { target: { value: '120' } })
+    fireEvent.click(toggle)
+    // Shared across both cards, like the hold duration
+    expect(card(screen, 'Heidi (right)').getByRole('switch', { name: 'Turn off when hold ends' }).getAttribute('aria-checked')).toBe('true')
+    tap(left.getByRole('button', { name: 'Warmer' }))
+    expect(m.setTemp).toHaveBeenCalledWith({ side: 'left', temperature: 77, holdMinutes: 120, duration: 7200 }, expect.anything())
   })
 
   it('reverts the optimistic target when the mutation fails', () => {

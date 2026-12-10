@@ -155,6 +155,53 @@ describe('temperature arbitration', () => {
     expect(restarted.status('left').blocked).toBe('off')
   })
 
+  it('powers the side off at hold expiry only when the hardware duration matches the hold', async () => {
+    const holdMs = 120 * 60_000
+    for (const baseline of [[], [request('schedule', 72)]]) {
+      // Hold only: ownership is released, the side keeps running.
+      const open = harness()
+      open.baselines.left = baseline
+      await open.controller.setManual('left', 75, holdMs)
+      expect(open.controller.status('left')).toMatchObject({ source: 'manual', holdUntil: 1_000 + holdMs, powerOffAt: null })
+      open.advance(holdMs)
+      await open.controller.reconcile('left')
+      expect(open.powered.left).toBe(true)
+      expect(open.holds.left).toBeNull()
+      expect(open.controller.status('left')).toMatchObject({ holdUntil: null, powerOffAt: null, blocked: null })
+
+      // Hold plus an equal hardware duration: the side is off when the hold ends.
+      const bounded = harness()
+      bounded.baselines.left = baseline
+      await bounded.controller.setManual('left', 75, holdMs, holdMs / 1_000)
+      expect(bounded.apply).toHaveBeenLastCalledWith('left', 75, 7_200)
+      expect(bounded.controller.status('left')).toMatchObject({ source: 'manual', holdUntil: 1_000 + holdMs, powerOffAt: 1_000 + holdMs })
+      bounded.advance(holdMs - 60_000)
+      await bounded.controller.reconcile('left')
+      expect(bounded.powered.left).toBe(true)
+      bounded.advance(60_000)
+      bounded.apply.mockClear()
+      await bounded.controller.reconcile('left')
+      expect(bounded.powered.left).toBe(false)
+      expect(bounded.apply).not.toHaveBeenCalled()
+      expect(bounded.holds.left).toBeNull()
+      expect(bounded.controller.status('left')).toMatchObject({ holdUntil: null, powerOffAt: null, blocked: 'off' })
+    }
+  })
+
+  it('reports the earliest pending cutoff and clears it on an open-ended adjustment', async () => {
+    const h = harness()
+    await h.controller.setManual('left', 75, DEFAULT_HOLD_MS, 600)
+    expect(h.controller.status('left').powerOffAt).toBe(601_000)
+    expect(h.controller.status('right').powerOffAt).toBeNull()
+    await h.controller.resume('left')
+    expect(h.controller.status('left')).toMatchObject({ source: 'schedule', powerOffAt: 601_000 })
+    await h.controller.setManual('left', 75)
+    expect(h.controller.status('left').powerOffAt).toBeNull()
+    await h.controller.resume('left')
+    await h.controller.submit('left', request('autopilot', 70, { createdAt: 1_000, durationSec: 120 }))
+    expect(h.controller.status('left').powerOffAt).toBe(121_000)
+  })
+
   it('does not extend a live bounded hold for a scheduled power-on', async () => {
     const h = harness()
     await h.controller.setManual('left', 75, DEFAULT_HOLD_MS, 600)

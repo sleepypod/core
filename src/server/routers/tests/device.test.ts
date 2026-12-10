@@ -224,7 +224,7 @@ beforeEach(() => {
   Object.values(controllerMock).forEach(fn => fn.mockReset())
   controllerMock.setManualLocked.mockResolvedValue(undefined)
   controllerMock.powerOffLocked.mockResolvedValue(undefined)
-  const controlStatus = { source: 'schedule', requestId: 'schedule:1', targetTemperature: 70, holdUntil: null, blocked: null }
+  const controlStatus = { source: 'schedule', requestId: 'schedule:1', targetTemperature: 70, holdUntil: null, powerOffAt: null, blocked: null }
   controllerMock.status.mockReturnValue(controlStatus)
   controllerMock.resume.mockResolvedValue(controlStatus)
   dbState.rowsQueue.length = 0
