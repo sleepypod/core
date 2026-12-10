@@ -18,6 +18,7 @@ import threading
 import time
 from types import SimpleNamespace
 
+import cbor2
 import pytest
 
 from common.nats_follower import (
@@ -188,6 +189,20 @@ class TestDecodePath:
             assert len(buf) == 2000  # 500 little-endian int32 = 1 s at 500 Hz
             samples = struct.unpack("<500i", bytes(buf))
             assert len(samples) == 500
+
+    def test_piezo_sub_is_handed_out_as_piezo_dual(self):
+        samples = struct.pack("<1000H", *([2068] * 1000))
+        payload = cbor2.dumps({
+            "type": "piezo-sub", "ts": 1765100000, "freq": 1000, "part": 0,
+            "left": {"gain": 405, "samples": samples},
+            "right": {"gain": 405, "samples": samples},
+        })
+        f = self._follower()
+        rec = f._handle_payload(payload, "rawmem.sens.piezo")
+        assert rec["type"] == "piezo-dual"
+        assert rec["source"] == "piezo-sub"
+        assert struct.unpack("<500i", rec["right1"]) == (20,) * 500
+        assert f._queue.get_nowait() is rec
 
     def test_bedtemp_fixture_normalizes_through_dialect(self):
         rec = self._follower()._handle_payload(_payload("raw.sens.bedtemp"))

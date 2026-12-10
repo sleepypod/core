@@ -506,6 +506,48 @@ describe('piezoStream — decodeSensorFrames', () => {
     now.mockRestore()
   })
 
+  it('converts a Pod 2 cover piezo-sub record to a 500 Hz piezo-dual frame', () => {
+    const uint16 = (vals: number[]) => Buffer.from(new Uint16Array(vals).buffer)
+    const inner = Buffer.from(innerEncoder.encode({
+      type: 'piezo-sub',
+      ts: 1_765_100_000,
+      freq: 1000,
+      part: 0,
+      left: { gain: 405, samples: uint16([2048, 2050, 2040, 2041, 4095, 0]) },
+      // An odd sample count plus a stray byte: the unpaired tail is dropped.
+      right: { gain: 405, samples: Buffer.concat([uint16([2068, 2068, 2068]), Buffer.from([1])]) },
+    }))
+
+    expect(decodeSensorFrames(inner)).toEqual([{
+      type: 'piezo-dual',
+      ts: 1_765_100_000,
+      freq: 500,
+      left1: [1, -8, -1],
+      right1: [20],
+      source: 'piezo-sub',
+      sourceGain: { left: 405, right: 405 },
+    }])
+  })
+
+  it('converts a piezo-sub record with no timestamp, a missing side and no gain', () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_765_100_000_500)
+    const inner = Buffer.from(innerEncoder.encode({
+      type: 'piezo-sub',
+      right: { samples: Buffer.from(new Uint16Array([2048, 2048]).buffer) },
+    }))
+
+    expect(decodeSensorFrames(inner)).toEqual([{
+      type: 'piezo-dual',
+      ts: 1_765_100_000,
+      freq: 500,
+      left1: [],
+      right1: [0],
+      source: 'piezo-sub',
+      sourceGain: { left: null, right: null },
+    }])
+    now.mockRestore()
+  })
+
   it('turns missing, empty, and partial int32 buffers into empty arrays', () => {
     expect(int32BufferToArray(undefined)).toEqual([])
     expect(int32BufferToArray(Buffer.alloc(0))).toEqual([])

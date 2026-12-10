@@ -475,6 +475,28 @@ function repairLostSamples(nums: number[]): number[] {
   return nums
 }
 
+/** 12-bit ADC mid-scale of a piezo-sub channel (modules/common/dialect.py). */
+const PIEZO_SUB_MIDSCALE = 2048
+
+/**
+ * Convert one piezo-sub side (Pod 2 cover: 1 kHz uint16 LE) to piezo-dual's
+ * 500 Hz samples, exactly as the biometrics modules do
+ * (modules/common/dialect.py `normalize_piezo_record`): centre on mid-scale,
+ * average adjacent pairs, floor. Counts are not rescaled.
+ */
+function piezoSubToSamples(side: unknown): number[] {
+  const raw = (side as { samples?: unknown } | null | undefined)?.samples
+  if (!(raw instanceof Uint8Array)) return []
+  let count = Math.floor(raw.byteLength / 2)
+  count -= count % 2
+  const view = new DataView(raw.buffer, raw.byteOffset, count * 2)
+  const nums: number[] = []
+  for (let i = 0; i < count * 2; i += 4) {
+    nums.push(Math.floor((view.getUint16(i, true) + view.getUint16(i + 2, true) - 2 * PIEZO_SUB_MIDSCALE) / 2))
+  }
+  return nums
+}
+
 /**
  * Decode CBOR inner data into JSON-serializable sensor frames.
  *
@@ -482,6 +504,7 @@ function repairLostSamples(nums: number[]): number[] {
  * CBOR values (the firmware packs several sensor readings per outer record).
  *
  * For piezo-dual: converts raw byte buffers (int32 arrays) to number arrays.
+ * For piezo-sub (Pod 2 cover): converts to the same piezo-dual frame at 500 Hz.
  * For all other types: normalizes nested firmware structures to flat schemas.
  *
  * Returns an array of decoded frames (may be empty on failure).
@@ -504,6 +527,19 @@ function decodeSensorFrames(innerBytes: Buffer): Record<string, unknown>[] {
           right1: int32BufferToArray(rec.right1 as Buffer | Uint8Array | undefined),
           left2: rec.left2 ? int32BufferToArray(rec.left2 as Buffer | Uint8Array) : undefined,
           right2: rec.right2 ? int32BufferToArray(rec.right2 as Buffer | Uint8Array) : undefined,
+        })
+      }
+      else if (recordType === 'piezo-sub') {
+        const left = rec.left as { gain?: unknown } | undefined
+        const right = rec.right as { gain?: unknown } | undefined
+        frames.push({
+          type: 'piezo-dual',
+          ts: rec.ts ?? Math.floor(Date.now() / 1000),
+          freq: 500,
+          left1: piezoSubToSamples(left),
+          right1: piezoSubToSamples(right),
+          source: 'piezo-sub',
+          sourceGain: { left: left?.gain ?? null, right: right?.gain ?? null },
         })
       }
       else {

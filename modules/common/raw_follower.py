@@ -13,6 +13,7 @@ from typing import Optional
 import cbor2
 
 from common.cbor_raw import read_raw_record
+from common.dialect import normalize_piezo_record
 
 log = logging.getLogger(__name__)
 
@@ -119,7 +120,7 @@ class RawFileFollower:
                 inner = cbor2.loads(data_bytes)
                 self._last_pos = self._file.tell()
                 self._consecutive_failures = 0
-                yield inner
+                yield normalize_piezo_record(inner) if isinstance(inner, dict) else inner
             except (ValueError, cbor2.CBORDecodeError, OSError) as e:
                 self._consecutive_failures += 1
                 if self._consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
