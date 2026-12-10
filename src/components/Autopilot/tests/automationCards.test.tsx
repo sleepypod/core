@@ -8,6 +8,8 @@ import { AutomationsList, type ListItem } from '../AutomationsList'
 import { TonightCard, type TimelineRule } from '../TonightCard'
 import { TEMPLATES } from '../builderModel'
 import type { SideTonight } from '../automationsLogic'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C' }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value }) }))
 
 const t = (day: number, hour: number) => new Date(2026, 8, day, hour).getTime()
 const mock = vi.hoisted(() => ({ minute: null as number | null, schedule: undefined as unknown }))
