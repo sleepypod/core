@@ -242,7 +242,9 @@ export function TempControlPicker() {
  * pod-wide temperature unit.
  */
 export function AppearanceSettings({ temperatureUnit }: { temperatureUnit: string }) {
-  const neutral = temperatureUnit === 'C' ? '27°C' : '80°F'
+  // Same source as the previews, so the hint never disagrees with them mid-switch.
+  const { unit } = useTemperatureUnit()
+  const neutral = unit === 'C' ? '27°C' : '80°F'
   return (
     <div className="flex flex-col gap-3.5">
       <Card>

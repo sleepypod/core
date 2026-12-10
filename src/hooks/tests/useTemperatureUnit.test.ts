@@ -10,12 +10,12 @@ import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const trpcMock = vi.hoisted(() => {
-  const state: { data: any } = { data: undefined }
+  const state: { data: any, isError: boolean } = { data: undefined, isError: false }
   return {
     state,
     trpc: {
       settings: {
-        getAll: { useQuery: vi.fn(() => ({ data: state.data })) },
+        getAll: { useQuery: vi.fn(() => ({ data: state.data, isError: state.isError })) },
       },
     },
   }
@@ -27,6 +27,7 @@ import { useTemperatureUnit } from '../useTemperatureUnit'
 
 afterEach(() => {
   trpcMock.state.data = undefined
+  trpcMock.state.isError = false
 })
 
 describe('useTemperatureUnit', () => {
@@ -42,6 +43,17 @@ describe('useTemperatureUnit', () => {
     const { result } = renderHook(() => useTemperatureUnit())
     expect(result.current.unit).toBe('F')
     expect(result.current.suffix).toBe('°F')
+  })
+
+  it('is ready once settings load, or once loading fails (falling back to °F)', () => {
+    expect(renderHook(() => useTemperatureUnit()).result.current.ready).toBe(false)
+    trpcMock.state.isError = true
+    const failed = renderHook(() => useTemperatureUnit()).result.current
+    expect(failed.ready).toBe(true)
+    expect(failed.unit).toBe('F')
+    trpcMock.state.isError = false
+    trpcMock.state.data = { device: { temperatureUnit: 'C' } }
+    expect(renderHook(() => useTemperatureUnit()).result.current.ready).toBe(true)
   })
 
   it('uses Celsius when settings prefer C', () => {

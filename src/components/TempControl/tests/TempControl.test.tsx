@@ -39,9 +39,9 @@ describe('TempControl display', () => {
   })
 
   it('counts the offset in °C steps from neutral when the unit is Celsius', () => {
-    // 76°F = 24.4°C, 2.2°C under the 80°F (26.7°C) neutral.
+    // 76°F shows as 24°C, three whole degrees under the 27°C neutral.
     render(<TempControl display="offset" targetF={76} bedF={null} unit="C" />)
-    expect(screen.getByTestId('temp-numeral').textContent).toBe('−2')
+    expect(screen.getByTestId('temp-numeral').textContent).toBe('−3')
     expect(screen.getByTestId('temp-numeral').nextElementSibling?.textContent).toMatch(/^2\d°C · bed —$/)
   })
 })

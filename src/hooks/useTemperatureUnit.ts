@@ -17,7 +17,7 @@ import {
  * This hook converts at display time based on the stored preference.
  */
 export function useTemperatureUnit() {
-  const { data: settings } = trpc.settings.getAll.useQuery(
+  const { data: settings, isError } = trpc.settings.getAll.useQuery(
     {},
     { staleTime: 60_000, refetchInterval: 60_000 },
   )
@@ -47,8 +47,12 @@ export function useTemperatureUnit() {
   /** The unit suffix string. */
   const suffix = `°${unit}`
 
-  /** False until the stored preference has loaded; `unit` is the 'F' fallback until then. */
-  const ready = settings !== undefined
+  /**
+   * False until the stored preference has loaded; `unit` is the 'F' fallback
+   * until then. A failed load counts as ready, so callers fall back to 'F'
+   * instead of waiting forever.
+   */
+  const ready = settings !== undefined || isError
 
   return { unit, ready, convert, formatTemp, formatTempShort, formatConverted, suffix }
 }
