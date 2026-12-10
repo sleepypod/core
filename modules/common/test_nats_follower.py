@@ -197,7 +197,10 @@ class TestDecodePath:
             "left": {"gain": 405, "samples": samples},
             "right": {"gain": 405, "samples": samples},
         })
-        f = self._follower()
+        # The Pod 2 cover firmware only publishes rawmem.*. No fallback grace:
+        # it is measured from a monotonic clock that starts near zero on a
+        # freshly booted runner, which would drop this message.
+        f = NatsFollower(threading.Event(), fallback_grace_seconds=0)
         rec = f._handle_payload(payload, "rawmem.sens.piezo")
         assert rec["type"] == "piezo-dual"
         assert rec["source"] == "piezo-sub"
