@@ -1,8 +1,8 @@
 /**
- * Payload workshop: one field record per type for each hub and cover pairing
- * we have captures from, in an editable JSON form, plus the decode a live
- * record goes through. Editing a record and decoding it shows what the app
- * would broadcast and read for that payload, without the hardware.
+ * Payload workshop: field records for each hub and each cover we have captures
+ * from, in an editable JSON form, plus the decode a live record goes through.
+ * Editing a record and decoding it shows what the app would broadcast and read
+ * for that payload, without the hardware.
  *
  * Sample buffers are binary on the wire. The editable form holds them as
  * number arrays, and `toWire` packs them back before encoding.
@@ -16,11 +16,19 @@ import { decodeSensorFrames } from './piezoStream'
 
 export type WorkshopRecord = Record<string, unknown>
 
-export interface WorkshopInterface {
+/** One side of a pairing: a hub (freezer records) or a cover (sensor records) from one capture. */
+export interface WorkshopSource {
   id: string
   label: string
   note: string
+  /** Sources with the same capture were recorded together on one pod. */
+  capture: string
   records: Array<{ id: string, label: string, record: WorkshopRecord }>
+}
+
+export interface WorkshopCatalog {
+  hubs: WorkshopSource[]
+  covers: WorkshopSource[]
 }
 
 const decoder = new Decoder({ mapsAsObjects: true, useRecords: false })
@@ -120,58 +128,101 @@ const RAW_V2_RECORDS: WorkshopRecord[] = [
   },
 ]
 
-let catalog: WorkshopInterface[] | null = null
+/** Freezer records come from the hub; everything else comes from the cover. */
+const fromHub = (record: WorkshopRecord) => String(record.type).startsWith('frz')
 
-/** Every hub and cover pairing we hold field payloads for. */
-export function workshopInterfaces(): WorkshopInterface[] {
-  catalog ??= [
-    {
-      id: 'pod3-pod2-cover',
-      label: 'Pod 3 hub + Pod 2 cover',
-      note: 'NATS firmware, field capture 2026-12-10. Left piezo is dead on this unit; bed zones report no sensor.',
-      records: [
-        entry('piezo-sub · empty bed', pod2Cover.piezoSub[0]),
-        entry('capSense · empty bed', pod2Cover.capSenseEmpty[0]),
-        entry('capSense · sleeper on right', pod2Cover.capSenseRightOccupied[0]),
-        entry('capSense · sleeper on left', pod2Cover.capSenseLeftOccupied[0]),
-        entry('bedTemp', pod2Cover.bedTemp[0]),
-        entry('sensHealth', pod2Cover.sensHealth[0]),
-        entry('frzHealth', pod2Cover.frzHealth[0]),
-      ],
-    },
-    {
-      id: 'pod4-pod5-raw',
-      label: 'Pod 4 / Pod 5 cover (.RAW firmware)',
-      note: 'capSense2 and bedTemp2 dialect, captured 2026-03-22.',
-      records: RAW_V2_RECORDS.map(record => ({ id: record.type as string, label: record.type as string, record })),
-    },
-    {
-      id: 'pod5-nats',
-      label: 'Pod 5 hub + cover (NATS firmware)',
-      note: 'Field capture 2026-07-19.',
-      records: nats.frames.map(f => entry(f.type, f)),
-    },
-    {
-      id: 'pod5-j57',
-      label: 'Pod 5 hub + J57 cover (NATS firmware)',
-      note: 'Field capture 2026-11-19, still sleeper on the left. No Blanket attached.',
-      records: [
-        entry('capSense · sleeper on left', pod5J57.capSense[0]),
-        entry('sensHealth', pod5J57.sensHealth[0]),
-        entry('blanketReadings', pod5J57.blanketReadings[0]),
-      ],
-    },
-  ]
+const rawV2 = (hub: boolean) => RAW_V2_RECORDS.filter(r => fromHub(r) === hub)
+  .map(record => ({ id: record.type as string, label: record.type as string, record }))
+
+let catalog: WorkshopCatalog | null = null
+
+/** Every hub and cover we hold field payloads for, labelled with the firmware it was captured on. */
+export function workshopCatalog(): WorkshopCatalog {
+  catalog ??= {
+    hubs: [
+      {
+        id: 'pod3-nats',
+        label: 'Pod 3 hub · NATS firmware',
+        note: 'Field capture 2026-12-10. Pumps report voltage and current, with no rpm.',
+        capture: 'pod3-pod2-cover',
+        records: [entry('frzHealth', pod2Cover.frzHealth[0])],
+      },
+      {
+        id: 'pod5-nats',
+        label: 'Pod 5 hub · NATS firmware',
+        note: 'Field capture 2026-07-19.',
+        capture: 'pod5-nats',
+        records: nats.frames.filter(f => f.type.startsWith('frz')).map(f => entry(f.type, f)),
+      },
+      {
+        id: 'pod4-pod5-raw',
+        label: 'Pod 4 / Pod 5 hub · .RAW firmware',
+        note: 'Captured 2026-03-22.',
+        capture: 'pod4-pod5-raw',
+        records: rawV2(true),
+      },
+    ],
+    covers: [
+      {
+        id: 'pod2-nats',
+        label: 'Pod 2 cover · NATS firmware',
+        note: 'Field capture 2026-12-10. Left piezo is dead on this unit; bed zones report no sensor.',
+        capture: 'pod3-pod2-cover',
+        records: [
+          entry('piezo-sub · empty bed', pod2Cover.piezoSub[0]),
+          entry('capSense · empty bed', pod2Cover.capSenseEmpty[0]),
+          entry('capSense · sleeper on right', pod2Cover.capSenseRightOccupied[0]),
+          entry('capSense · sleeper on left', pod2Cover.capSenseLeftOccupied[0]),
+          entry('bedTemp', pod2Cover.bedTemp[0]),
+          entry('sensHealth', pod2Cover.sensHealth[0]),
+        ],
+      },
+      {
+        id: 'pod5-nats',
+        label: 'Pod 5 cover · NATS firmware',
+        note: 'Field capture 2026-07-19.',
+        capture: 'pod5-nats',
+        records: nats.frames.filter(f => !f.type.startsWith('frz')).map(f => entry(f.type, f)),
+      },
+      {
+        id: 'pod5-j57-nats',
+        label: 'Pod 5 J57 cover · NATS firmware',
+        note: 'Field capture 2026-11-19, still sleeper on the left. No Blanket attached.',
+        capture: 'pod5-j57',
+        records: [
+          entry('capSense · sleeper on left', pod5J57.capSense[0]),
+          entry('sensHealth', pod5J57.sensHealth[0]),
+          entry('blanketReadings', pod5J57.blanketReadings[0]),
+        ],
+      },
+      {
+        id: 'pod4-pod5-raw',
+        label: 'Pod 4 / Pod 5 cover · .RAW firmware',
+        note: 'capSense2 and bedTemp2 dialect, captured 2026-03-22.',
+        capture: 'pod4-pod5-raw',
+        records: rawV2(false),
+      },
+    ],
+  }
   return catalog
 }
 
-/** The latest frame of each type from this pod's own stream, as an extra interface. Null before any frame arrives. */
-export function liveInterface(frames: ReadonlyArray<WorkshopRecord>): WorkshopInterface | null {
-  if (frames.length === 0) return null
-  return {
-    id: 'live',
-    label: 'This pod (live)',
-    note: 'Latest frame of each type from this pod, as broadcast. Reload to refresh.',
-    records: frames.map(frame => ({ id: frame.type as string, label: frame.type as string, record: frame })),
+/** Id of the entry that mirrors this pod's own stream, in both lists. */
+export const LIVE_SOURCE = 'live'
+
+/** The catalog plus this pod's latest broadcast frames as a hub and a cover of their own, once it has streamed any. */
+export function withLiveSource(base: WorkshopCatalog, frames: ReadonlyArray<WorkshopRecord>): WorkshopCatalog {
+  const live = (hub: boolean): WorkshopSource[] => {
+    const records = frames.filter(f => fromHub(f) === hub)
+      .map(frame => ({ id: frame.type as string, label: frame.type as string, record: frame }))
+    if (records.length === 0) return []
+    return [{
+      id: LIVE_SOURCE,
+      label: hub ? 'This pod\u2019s hub (live)' : 'This pod\u2019s cover (live)',
+      note: 'Latest frame of each type from this pod, as broadcast. Reload to refresh.',
+      capture: LIVE_SOURCE,
+      records,
+    }]
   }
+  return { hubs: [...base.hubs, ...live(true)], covers: [...base.covers, ...live(false)] }
 }

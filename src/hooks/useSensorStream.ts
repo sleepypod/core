@@ -285,6 +285,8 @@ interface SensorStreamSingleton {
   activeSubscriptions: Map<symbol, SensorType[] | null>
   /** Pending resolvers for getTimeRange() promises. */
   timeRangeResolvers: Array<(range: TimeRange | null) => void>
+  /** Stand-in for the pod's stream (see setSensorStreamSource). Absent means the pod. */
+  socketFactory?: (() => WebSocket) | null
 }
 
 const SINGLETON_KEY = '__sleepypod_sensorStream' as const
@@ -521,9 +523,11 @@ function connect() {
   singleton.intentionalClose = false
 
   try {
-    singleton.ws = process.env.NEXT_PUBLIC_DEMO === '1'
-      ? createDemoSocket()
-      : new WebSocket(url, 'sensor-snapshot-v1')
+    singleton.ws = singleton.socketFactory
+      ? singleton.socketFactory()
+      : process.env.NEXT_PUBLIC_DEMO === '1'
+        ? createDemoSocket()
+        : new WebSocket(url, 'sensor-snapshot-v1')
   }
   catch {
     setState({ status: 'disconnected', lastError: 'Failed to create WebSocket' })
@@ -573,6 +577,20 @@ function disconnect() {
   }
   singleton.waveformRequestId += 1
   setState({ lastSensorTime: null, waveform: [], replayWaveform: null, status: 'disconnected', latestFrames: {}, subscribedSensors: null, fps: 0, lastFrameTime: null, isSeeking: false, timeRange: null })
+}
+
+/**
+ * Feed every stream consumer from another source instead of the pod, or pass
+ * null to return to the pod. The payload workshop uses this to drive the real
+ * sensor cards from edited records. Frames from the previous source are
+ * dropped, and the stream reconnects if anything is using it.
+ */
+export function setSensorStreamSource(factory: (() => WebSocket) | null): void {
+  singleton.socketFactory = factory
+  // The old socket's close would otherwise land after the new one opens and clear it.
+  if (singleton.ws) singleton.ws.onopen = singleton.ws.onmessage = singleton.ws.onclose = singleton.ws.onerror = null
+  disconnect()
+  if (singleton.activeRefCount > 0) connect()
 }
 
 /**

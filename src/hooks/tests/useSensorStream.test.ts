@@ -12,6 +12,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  setSensorStreamSource,
   useOnSensorFrame,
   useSensorFrame,
   useSensorStream,
@@ -164,6 +165,7 @@ afterEach(() => {
     else process.env.NEXT_PUBLIC_DEMO = originalDemoFlag
     demoMock.calls = 0
     demoMock.socket = null
+    sensorSingleton.socketFactory = null
   }
 })
 
@@ -1481,5 +1483,83 @@ describe('useSensorStream — #591 mutation kills', () => {
     finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('setSensorStreamSource', () => {
+  const standIn = () => {
+    const socket: any = {
+      readyState: 0,
+      sent: [] as string[],
+      send(data: string) {
+        this.sent.push(data)
+      },
+      close() {
+        this.readyState = 3
+      },
+    }
+    return socket
+  }
+
+  it('swaps the pod socket for the stand-in, drops the pod frames, and feeds consumers from it', async () => {
+    const stream = renderHook(() => useSensorStream())
+    await waitFor(() => expect(wsMock.sockets.length).toBe(1))
+    const pod = wsMock.sockets[0] as FakeWS
+    act(() => pod.triggerOpen())
+    act(() => pod.triggerMessage({ type: 'capSense2', ts: 100, left: { values: [1] }, right: { values: [2] } }))
+    expect(stream.result.current.latestFrames.capSense2?.ts).toBe(100)
+
+    const socket = standIn()
+    act(() => setSensorStreamSource(() => socket))
+    expect(pod.readyState).toBe(3)
+    expect(stream.result.current.latestFrames).toEqual({})
+    expect(stream.result.current.status).toBe('connecting')
+    expect(wsMock.sockets).toHaveLength(1)
+
+    act(() => {
+      socket.readyState = 1
+      socket.onopen()
+    })
+    expect(stream.result.current.status).toBe('connected')
+    expect(socket.sent.map((m: string) => JSON.parse(m).type)).toContain('subscribe')
+    act(() => socket.onmessage({ data: JSON.stringify({ type: 'capSense', ts: 200, left: { out: 1, cen: 2, in: 3 }, right: { out: 4, cen: 5, in: 6 } }) }))
+    expect(stream.result.current.latestFrames.capSense).toMatchObject({ ts: 200, left: [1, 1, 2, 2, 3, 3] })
+    stream.unmount()
+  })
+
+  it('ignores the replaced socket closing late, so the stand-in is not dropped or doubled', async () => {
+    const stream = renderHook(() => useSensorStream())
+    await waitFor(() => expect(wsMock.sockets.length).toBe(1))
+    const pod = wsMock.sockets[0] as FakeWS
+    act(() => pod.triggerOpen())
+    const socket = standIn()
+    act(() => setSensorStreamSource(() => socket))
+    expect(pod.onclose).toBeNull()
+    act(() => pod.triggerClose())
+    expect(sensorSingleton.ws).toBe(socket)
+    expect(wsMock.sockets).toHaveLength(1)
+    stream.unmount()
+  })
+
+  it('returns to the pod when cleared', async () => {
+    const stream = renderHook(() => useSensorStream())
+    await waitFor(() => expect(wsMock.sockets.length).toBe(1))
+    const socket = standIn()
+    act(() => setSensorStreamSource(() => socket))
+    act(() => setSensorStreamSource(null))
+    expect(socket.readyState).toBe(3)
+    expect(wsMock.sockets).toHaveLength(2)
+    expect(sensorSingleton.ws).toBe(wsMock.sockets[1])
+    stream.unmount()
+  })
+
+  it('only remembers the source while nothing is using the stream', () => {
+    const factory = vi.fn(standIn)
+    setSensorStreamSource(factory)
+    expect(factory).not.toHaveBeenCalled()
+    const stream = renderHook(() => useSensorStream())
+    expect(factory).toHaveBeenCalledTimes(1)
+    expect(wsMock.sockets).toHaveLength(0)
+    stream.unmount()
   })
 })
