@@ -51,9 +51,10 @@ SUBJECTS = ("*.sens.>", "*.frz.health")
 
 PHASES = {
     "empty": "Make sure NOBODY is on the bed (pets too). Stay off it until the capture ends.",
-    "left": "Lie still on your back on the LEFT side (left as you lie in bed). Breathe normally.",
-    "right": "Lie still on your back on the RIGHT side (right as you lie in bed). Breathe normally.",
+    "left": "Lie still on your back on the side the sleepypod app calls LEFT. Breathe normally.",
+    "right": "Lie still on your back on the side the sleepypod app calls RIGHT. Breathe normally.",
 }
+SIDE_HINT = "  Not sure which side that is? Pick one and use the other next; the report reads the side from the capacitance sensors."
 
 # Each heartbeat shows up on a piezo as a short ballistocardiogram burst whose
 # energy sits roughly between 1 and 20 Hz; the beat rate is the rhythm of its
@@ -317,24 +318,51 @@ def _fallback_normalize(rec: dict) -> dict:
     return out
 
 
+def capsense_delta(phase: dict, empty, side: str) -> dict:
+    now = phase.get("capsense", {}).get(side, {})
+    base = (empty or {}).get("capsense", {}).get(side, {})
+    return {ch: round(now[ch] - base[ch], 1) for ch in now if ch in base}
+
+
+def occupied_side(phase: dict, empty):
+    """The side whose capacitance rose against the empty bed, or None when unclear.
+
+    People disagree on which side is "left" (as you lie in bed, or looking from
+    the foot), so the side the user was asked to lie on can be the pod's other
+    side. Capacitance sees the body either way.
+    """
+    change, base = {}, {}
+    for side in ("left", "right"):
+        delta = capsense_delta(phase, empty, side)
+        change[side] = sum(abs(v) for v in delta.values())
+        base[side] = sum((empty or {}).get("capsense", {}).get(side, {}).get(ch, 0) for ch in delta)
+    side, other = sorted(change, key=change.get, reverse=True)
+    if base[side] <= 0 or change[side] < 0.02 * base[side] or change[side] < 1.5 * change[other]:
+        return None
+    return side
+
+
 def verdicts(phases: dict) -> list:
     lines = []
     empty = phases.get("empty")
-    for occupied in ("left", "right"):
-        phase = phases.get(occupied)
+    for asked in ("left", "right"):
+        phase = phases.get(asked)
         if not phase:
             continue
         if "left" not in phase:
-            lines.append(f"{occupied.upper()} occupied: no piezo records captured")
+            lines.append(f"{asked.upper()} occupied: no piezo records captured")
             continue
+        occupied = occupied_side(phase, empty) or asked
+        if occupied != asked:
+            lines.append(
+                f"{asked.upper()} phase: capacitance rose on the pod's {occupied.upper()} side, "
+                f"so this phase is read as {occupied.upper()} occupied")
         sig = phase[occupied]["signal"]
         base = empty[occupied]["signal"] if empty and occupied in empty else None
         ratio = None
         if base and base["bcg_band_rms"] > 0 and not math.isnan(sig["bcg_band_rms"]):
             ratio = sig["bcg_band_rms"] / base["bcg_band_rms"]
-        cap_now = phase["capsense"].get(occupied, {})
-        cap_base = (empty or {}).get("capsense", {}).get(occupied, {})
-        cap_delta = {ch: round(cap_now[ch] - cap_base[ch], 1) for ch in cap_now if ch in cap_base}
+        cap_delta = capsense_delta(phase, empty, occupied)
         r_now = sig["heart_rate_r"] or 0
         r_base = (base or {}).get("heart_rate_r") or 0
         lines.append(
@@ -424,6 +452,8 @@ def main() -> int:
     if not args.analyse_only:
         for i, phase in enumerate(phases, 1):
             print(f"\n[{i}/{len(phases)}] {phase.upper()}: {PHASES[phase]}")
+            if phase != "empty":
+                print(SIDE_HINT)
             if args.no_prompt:
                 print("  starting in 15 s…")
                 time.sleep(15)
@@ -449,6 +479,8 @@ def main() -> int:
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "decoder_installed": normalize_piezo_record is not None,
         "phases": results,
+        "occupied_side_by_capacitance": {
+            phase: occupied_side(res, results.get("empty")) for phase, res in results.items() if phase != "empty"},
         "verdicts": verdicts(results),
         "pipeline": pipeline_state(args.db),
     }

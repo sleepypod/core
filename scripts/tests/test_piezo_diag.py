@@ -43,7 +43,7 @@ def pulse(seconds, bpm, amplitude):
     return amplitude * beats + 3 * np.sin(2 * np.pi * 0.25 * t)
 
 
-def write_capture(path, seconds, left_extra=None, cap_left=3000, subjects=('rawmem',)):
+def write_capture(path, seconds, left_extra=None, cap_left=3000, cap_right=3000, subjects=('rawmem',)):
     with gzip.open(path, 'wt') as f:
         for s in range(seconds):
             sl = slice(s * 1000, (s + 1) * 1000)
@@ -52,7 +52,7 @@ def write_capture(path, seconds, left_extra=None, cap_left=3000, subjects=('rawm
             for rec in (piezo_sub(1765100000 + s, left, noise()),
                         {'type': 'capSense', 'ts': 1765100000 + s,
                          'left': {'out': cap_left, 'cen': cap_left, 'in': cap_left, 'status': 'good'},
-                         'right': {'out': 3000, 'cen': 3000, 'in': 3000, 'status': 'good'}}):
+                         'right': {'out': cap_right, 'cen': cap_right, 'in': cap_right, 'status': 'good'}}):
                 for prefix in subjects:
                     subject = f'{prefix}.sens.piezo' if rec['type'] == 'piezo-sub' else f'{prefix}.sens.capsense'
                     f.write(json.dumps({'t': 0, 'subject': subject,
@@ -97,6 +97,26 @@ class AnalysisTests(unittest.TestCase):
         lines = diag.verdicts(phases)
         self.assertIn('  => piezo RESPONDS to a body', lines)
         self.assertTrue(any("capacitance change vs empty: {'out': 200.0" in line for line in lines))
+
+    def test_a_phase_on_the_pods_other_side_is_read_from_that_side(self):
+        # Asked for "right", but the body (and its capacitance) is on the pod's left.
+        write_capture(self.out / 'capture-right.ndjson.gz', 60, left_extra=pulse(60, 66, 40), cap_left=3200)
+        phases = {'empty': self.analyse('empty'), 'right': self.analyse('right')}
+        self.assertEqual(diag.occupied_side(phases['right'], phases['empty']), 'left')
+        lines = diag.verdicts(phases)
+        self.assertIn("RIGHT phase: capacitance rose on the pod's LEFT side, so this phase is read as LEFT occupied",
+                      lines)
+        self.assertIn('  => piezo RESPONDS to a body', lines)
+        self.assertTrue(any("capacitance change vs empty: {'out': 200.0" in line for line in lines))
+
+    def test_the_asked_side_stands_when_capacitance_does_not_single_one_out(self):
+        phases = {'empty': self.analyse('empty'), 'left': self.analyse('left')}
+        self.assertEqual(diag.occupied_side(phases['left'], phases['empty']), 'left')
+        self.assertIsNone(diag.occupied_side(phases['empty'], phases['empty']))
+        write_capture(self.out / 'capture-right.ndjson.gz', 60, cap_left=3200, cap_right=3200)
+        both = self.analyse('right')
+        self.assertIsNone(diag.occupied_side(both, phases['empty']))
+        self.assertFalse(any('phase:' in line for line in diag.verdicts({'empty': phases['empty'], 'right': both})))
 
     def test_an_empty_bed_shows_no_body_signal(self):
         phases = {'empty': self.analyse('empty'), 'left': self.analyse('empty')}
