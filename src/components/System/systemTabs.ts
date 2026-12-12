@@ -1,4 +1,4 @@
-export type SystemTab = 'dashboard' | 'calibration' | 'databases' | 'hardware' | 'health' | 'logs' | 'scheduler' | 'sensors' | 'storage' | 'thermal'
+export type SystemTab = 'dashboard' | 'calibration' | 'databases' | 'hardware' | 'health' | 'logs' | 'scheduler' | 'sensors' | 'storage' | 'thermal' | 'workshop'
 
 /** Dashboard is the landing page and stays first; the rest are A–Z. */
 export const SYSTEM_TABS: ReadonlyArray<{ id: SystemTab, label: string }> = [
@@ -12,6 +12,7 @@ export const SYSTEM_TABS: ReadonlyArray<{ id: SystemTab, label: string }> = [
   { id: 'sensors', label: 'Sensors' },
   { id: 'storage', label: 'Storage' },
   { id: 'thermal', label: 'Thermal' },
+  { id: 'workshop', label: 'Workshop' },
 ]
 
 function isSystemTab(v: string | null): v is SystemTab {

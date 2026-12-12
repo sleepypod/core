@@ -182,6 +182,12 @@ export function getSensorFrameTimes(): Record<string, number> {
   return Object.fromEntries(frameSeenAt)
 }
 
+/** Latest broadcast frame of each sensor type, newest piezo frame included. */
+export function getLatestSensorFrames(): Record<string, unknown>[] {
+  const { latest, waveform } = streamState.recentFrames.snapshot()
+  return [...latest, ...waveform.slice(-1)]
+}
+
 /** Port the browser WebSocket stream listens on. */
 export function getStreamPort(): number {
   return WS_PORT
@@ -509,7 +515,7 @@ function piezoSubToSamples(side: unknown): number[] {
  *
  * Returns an array of decoded frames (may be empty on failure).
  */
-function decodeSensorFrames(innerBytes: Buffer): Record<string, unknown>[] {
+export function decodeSensorFrames(innerBytes: Buffer): Record<string, unknown>[] {
   const frames: Record<string, unknown>[] = []
   try {
     // decodeMultiple handles concatenated CBOR values in a single buffer
