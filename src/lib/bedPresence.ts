@@ -177,12 +177,17 @@ export class PresenceHold {
  * settling mattress can hold the load over the line long after the sleeper
  * has gone.
  *
- * An exit counts when every reading of the last `COLLAPSE_AFTER_MS` is under
- * `COLLAPSE_FRACTION` of the median load a minute earlier (from 90 s to 30 s
- * ago), and the drop is at least `COLLAPSE_MIN_DROP` thresholds.
+ * An exit counts when the combined load drops by at least `COLLAPSE_MIN_DROP`
+ * thresholds (from the median of 90 s to 30 s ago to the highest reading of
+ * the last `COLLAPSE_AFTER_MS`), and through those last readings neither side
+ * reads over `COLLAPSE_SIDE_CEILING` thresholds. With someone in bed, the side
+ * carrying them reads well over that ceiling even when their weight is spread
+ * across both; what's left behind after they get up reads well under it. The
+ * drop keeps a slow fall (a mattress settling, bedding sliding off) from
+ * counting as an exit.
  */
-export const COLLAPSE_FRACTION = 0.3
-export const COLLAPSE_MIN_DROP = 2.5
+export const COLLAPSE_MIN_DROP = 3
+export const COLLAPSE_SIDE_CEILING = 1.75
 export const COLLAPSE_AFTER_MS = 10_000
 export const COLLAPSE_BEFORE_FROM_MS = 90_000
 export const COLLAPSE_BEFORE_TO_MS = 30_000
@@ -202,7 +207,7 @@ const COLLAPSE_MIN_AFTER = 10
  * sleeper getting back in.
  */
 export class CollapsePresence {
-  private history: { at: number, load: number }[] = []
+  private history: { at: number, load: number, peak: number }[] = []
   private residualLoad = 0
   private present: boolean | null = null
   /** When the load over the residual first read as getting back in. */
@@ -221,12 +226,14 @@ export class CollapsePresence {
   }
 
   /**
-   * Feed one reading. Returns the load over the residual and the presence
-   * reading for it: `instantPresence` on that load, or out when it collapsed.
+   * Feed one reading: the load of each side, which together make the combined
+   * load. Returns the combined load over the residual and the presence reading
+   * for it: `instantPresence` on that load, or out when it collapsed.
    */
-  update(load: number, atMs: number, threshold: number, exitFraction = EXIT_FRACTION): { load: number, present: boolean } {
+  update(sideLoads: readonly number[], atMs: number, threshold: number, exitFraction = EXIT_FRACTION): { load: number, present: boolean } {
+    const load = sideLoads.reduce((sum, l) => sum + l, 0)
     this.history = this.history.filter(r => r.at >= atMs - COLLAPSE_BEFORE_FROM_MS && r.at <= atMs)
-    this.history.push({ at: atMs, load })
+    this.history.push({ at: atMs, load, peak: Math.max(...sideLoads) })
     this.residualLoad = Math.min(this.residualLoad, Math.max(load, 0))
     let present = instantPresence(load - this.residualLoad, threshold, this.present === true, exitFraction)
     if (present && this.present === false && this.residualLoad > 0) {
@@ -237,12 +244,12 @@ export class CollapsePresence {
       this.entering = null
     }
     if (present && this.present === true) {
-      const after = this.history.filter(r => r.at > atMs - COLLAPSE_AFTER_MS).map(r => r.load)
+      const after = this.history.filter(r => r.at > atMs - COLLAPSE_AFTER_MS)
       const before = this.history.filter(r => r.at < atMs - COLLAPSE_BEFORE_TO_MS).map(r => r.load)
       if (after.length >= COLLAPSE_MIN_AFTER && before.length >= COLLAPSE_MIN_BEFORE) {
-        const was = median(before)
-        const now = Math.max(...after)
-        if (now < COLLAPSE_FRACTION * was && was - now >= COLLAPSE_MIN_DROP * threshold) {
+        const now = Math.max(...after.map(r => r.load))
+        const peak = Math.max(...after.map(r => r.peak))
+        if (median(before) - now >= COLLAPSE_MIN_DROP * threshold && peak <= COLLAPSE_SIDE_CEILING * threshold) {
           this.residualLoad = Math.max(this.residualLoad, now)
           present = false
         }

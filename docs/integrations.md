@@ -178,9 +178,10 @@ sleep-detector's 30 s wait.
   leaving. `since` is when the current state began, not when it was reported.
 - With one sleeper (one side away, or a solo bed), the sleeper's side reads
   the combined load of both sides, so lying across the middle still counts.
-  It also reads out of bed when that load collapses: under 30% of what it was
-  a minute earlier, by at least 2.5 thresholds, for 10 s. Getting up does
-  that; rolling over doesn't, since the load only moves. This catches an exit
+  It also reads out of bed when that load collapses: a drop of at least 3
+  thresholds from a minute earlier, with neither side over 1.75 thresholds for
+  10 s. Getting up does that; rolling over or sitting up doesn't, since the
+  side carrying the sleeper stays well over that line. This catches an exit
   that the line misses, such as pillows or bedding left on the bed or a
   mattress slow to settle. The load left behind is then treated as empty
   (`residual`), and getting back in counts from it. `residual` falls with the

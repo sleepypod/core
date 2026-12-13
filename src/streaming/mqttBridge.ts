@@ -826,7 +826,7 @@ function samplePresence(now = Date.now()): void {
     const threshold = p.baselines[p.solo.side]?.threshold ?? p.baselines[other]?.threshold
     const { left, right } = loads
     if (left !== null && right !== null && threshold !== undefined) {
-      const combined = p.solo.presence.update(left + right, at, threshold, exitFraction)
+      const combined = p.solo.presence.update([left, right], at, threshold, exitFraction)
       p.load[p.solo.side] = combined.load
       p.raw[p.solo.side] = combined.present
     }

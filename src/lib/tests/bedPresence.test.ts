@@ -67,17 +67,21 @@ describe('instantPresence', () => {
 describe('CollapsePresence', () => {
   const threshold = 300
 
+  /** One reading: a load all on one side, or each side's load. */
+  const sides = (load: number | number[]) => typeof load === 'number' ? [load, 0] : load
+
   /** Feed `load` twice a second from `fromS` up to (not including) `toS`; returns the last result. */
-  function feed(cp: CollapsePresence, load: number, fromS: number, toS: number) {
+  function feed(cp: CollapsePresence, load: number | number[], fromS: number, toS: number) {
     let last = { load: Number.NaN, present: false }
-    for (let ms = fromS * 1000; ms < toS * 1000; ms += 500) last = cp.update(load, ms, threshold)
+    for (let ms = fromS * 1000; ms < toS * 1000; ms += 500) last = cp.update(sides(load), ms, threshold)
     return last
   }
 
   /** In bed at `load` for the first 100 s. */
-  function asleep(load = 2000) {
+  function asleep(load: number | number[] = 2000) {
     const cp = new CollapsePresence()
-    expect(feed(cp, load, 0, 100)).toEqual({ load, present: true })
+    const total = sides(load).reduce((a, b) => a + b, 0)
+    expect(feed(cp, load, 0, 100)).toEqual({ load: total, present: true })
     return cp
   }
 
@@ -85,7 +89,7 @@ describe('CollapsePresence', () => {
     const cp = asleep()
     // 380 left on the bed: over the 150 exit line, a fifth of the load before.
     expect(feed(cp, 380, 100, 109.5)).toEqual({ load: 380, present: true })
-    expect(cp.update(380, 109_500, threshold)).toEqual({ load: 0, present: false })
+    expect(cp.update([380, 0], 109_500, threshold)).toEqual({ load: 0, present: false })
     expect(cp.residual).toBe(380)
   })
 
@@ -93,61 +97,78 @@ describe('CollapsePresence', () => {
     const cp = asleep()
     feed(cp, 380, 100, 110)
     // The mattress settles: the empty level follows.
-    expect(cp.update(250, 110_000, threshold)).toEqual({ load: 0, present: false })
+    expect(cp.update([250, 0], 110_000, threshold)).toEqual({ load: 0, present: false })
     expect(cp.residual).toBe(250)
-    expect(cp.update(500, 110_500, threshold)).toEqual({ load: 250, present: false })
+    expect(cp.update([500, 0], 110_500, threshold)).toEqual({ load: 250, present: false })
     expect(cp.residual).toBe(250)
     // Back in bed: a threshold over what was left, for 5 s.
-    expect(cp.update(551, 111_000, threshold)).toEqual({ load: 301, present: false })
-    expect(cp.update(551, 115_500, threshold)).toEqual({ load: 301, present: false })
-    expect(cp.update(551, 116_000, threshold)).toEqual({ load: 301, present: true })
+    expect(cp.update([551, 0], 111_000, threshold)).toEqual({ load: 301, present: false })
+    expect(cp.update([551, 0], 115_500, threshold)).toEqual({ load: 301, present: false })
+    expect(cp.update([551, 0], 116_000, threshold)).toEqual({ load: 301, present: true })
     // And out again by the ordinary line, the residual still on the bed.
-    expect(cp.update(399, 116_500, threshold)).toEqual({ load: 149, present: false })
+    expect(cp.update([399, 0], 116_500, threshold)).toEqual({ load: 149, present: false })
   })
 
   it('does not read pushing off the mattress after a collapse as getting back in', () => {
     const cp = asleep()
     feed(cp, 380, 100, 110)
-    expect(cp.update(1200, 110_000, threshold).present).toBe(false)
-    expect(cp.update(1100, 110_500, threshold).present).toBe(false)
-    expect(cp.update(380, 111_000, threshold).present).toBe(false)
+    expect(cp.update([1200, 0], 110_000, threshold).present).toBe(false)
+    expect(cp.update([1100, 0], 110_500, threshold).present).toBe(false)
+    expect(cp.update([380, 0], 111_000, threshold).present).toBe(false)
     // A new rise starts the 5 s over.
-    expect(cp.update(1200, 111_500, threshold).present).toBe(false)
-    expect(cp.update(1200, 116_000, threshold).present).toBe(false)
-    expect(cp.update(1200, 116_500, threshold).present).toBe(true)
+    expect(cp.update([1200, 0], 111_500, threshold).present).toBe(false)
+    expect(cp.update([1200, 0], 116_000, threshold).present).toBe(false)
+    expect(cp.update([1200, 0], 116_500, threshold).present).toBe(true)
   })
 
   it('enters at once when nothing was left behind', () => {
     const cp = new CollapsePresence()
-    expect(cp.update(0, 0, threshold).present).toBe(false)
-    expect(cp.update(400, 500, threshold).present).toBe(true)
+    expect(cp.update([0, 0], 0, threshold).present).toBe(false)
+    expect(cp.update([400, 0], 500, threshold).present).toBe(true)
   })
 
   it('takes the highest reading of the collapse as the empty level', () => {
     const cp = asleep()
     feed(cp, 500, 100, 105)
     feed(cp, 300, 105, 109.5)
-    expect(cp.update(300, 109_500, threshold)).toEqual({ load: -200, present: false })
+    expect(cp.update([300, 0], 109_500, threshold)).toEqual({ load: -200, present: false })
     expect(cp.residual).toBe(500)
-    cp.update(300, 110_000, threshold)
+    cp.update([300, 0], 110_000, threshold)
     expect(cp.residual).toBe(300)
   })
 
-  it('does not read a short dip or a reading a third of the load as an exit', () => {
-    const cp = asleep()
-    feed(cp, 380, 100, 105)
-    expect(feed(cp, 2000, 105, 200).present).toBe(true)
-    // Exactly 30% of the load before is not a collapse; under it is.
-    expect(feed(cp, 600, 200, 240)).toEqual({ load: 600, present: true })
-    const under = asleep()
-    expect(feed(under, 599, 100, 110)).toEqual({ load: 0, present: false })
+  it('reads an exit within seconds when the sleeper\'s side keeps some load', () => {
+    // Lying mostly on one side, a little over the middle; up, with bedding and
+    // a slowly settling mattress left behind, over the line on their own.
+    const cp = asleep([2230, 140])
+    expect(feed(cp, [230, 25], 100, 109.5).present).toBe(true)
+    expect(cp.update([230, 25], 109_500, threshold)).toEqual({ load: 0, present: false })
   })
 
-  it('needs the load to drop by at least 2.5 thresholds', () => {
-    const light = asleep(999)
+  it('does not read an exit while either side is over the ceiling', () => {
+    // A drop with 600 still on one side: rolled or sat up, still in bed.
+    const cp = asleep()
+    expect(feed(cp, 600, 100, 110)).toEqual({ load: 600, present: true })
+    expect(feed(cp, [100, 600], 110, 120)).toEqual({ load: 700, present: true })
+    // A short dip under it doesn't count either.
+    feed(cp, 2000, 120, 200)
+    feed(cp, 380, 200, 205)
+    expect(feed(cp, 2000, 205, 220).present).toBe(true)
+    // 1.75 thresholds on each side is still under it.
+    const spread = asleep()
+    expect(feed(spread, [525, 525], 100, 110)).toEqual({ load: 0, present: false })
+    const over = asleep()
+    expect(feed(over, [526, 0], 100, 110).present).toBe(true)
+  })
+
+  it('needs the combined load to drop by at least 3 thresholds', () => {
+    const light = asleep(1149)
     expect(feed(light, 250, 100, 110)).toEqual({ load: 250, present: true })
-    const enough = asleep(1000)
+    const enough = asleep(1150)
     expect(feed(enough, 250, 100, 110)).toEqual({ load: 0, present: false })
+    // Spread over both sides, the drop is of their sum.
+    const both = asleep([700, 450])
+    expect(feed(both, [150, 100], 100, 110)).toEqual({ load: 0, present: false })
   })
 
   it('compares with the median load from 90 s to 30 s ago', () => {
@@ -156,7 +177,7 @@ describe('CollapsePresence', () => {
     feed(cp, 600, 0, 20)
     feed(cp, 4000, 20, 31)
     feed(cp, 600, 31, 60)
-    // Median 600: a drop to 170 is not 2.5 thresholds.
+    // Median 600: a drop to 170 is not 3 thresholds.
     expect(feed(cp, 170, 60, 70)).toEqual({ load: 170, present: true })
     // Readings over 90 s old are gone, so the 4000s now set the median.
     const high = new CollapsePresence()
@@ -181,14 +202,14 @@ describe('CollapsePresence', () => {
   it('needs 10 s of readings after the drop', () => {
     const cp = asleep()
     // Four readings 3 s apart: low, but too few to count.
-    for (const ms of [100_000, 103_000, 106_000, 109_000]) expect(cp.update(380, ms, threshold).present).toBe(true)
+    for (const ms of [100_000, 103_000, 106_000, 109_000]) expect(cp.update([380, 0], ms, threshold).present).toBe(true)
   })
 
   it('applies the exit line set for the bridge', () => {
     const cp = new CollapsePresence()
-    expect(cp.update(400, 0, threshold, 0.8)).toEqual({ load: 400, present: true })
-    expect(cp.update(241, 500, threshold, 0.8).present).toBe(true)
-    expect(cp.update(239, 1000, threshold, 0.8).present).toBe(false)
+    expect(cp.update([400, 0], 0, threshold, 0.8)).toEqual({ load: 400, present: true })
+    expect(cp.update([241, 0], 500, threshold, 0.8).present).toBe(true)
+    expect(cp.update([239, 0], 1000, threshold, 0.8).present).toBe(false)
   })
 })
 
