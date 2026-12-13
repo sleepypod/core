@@ -20,6 +20,7 @@ import { settings } from './settings'
 import { sleepStages } from './sleepStages'
 import { system } from './system'
 import { waterLevel } from './waterLevel'
+import { workshop } from './workshop'
 
 export const demoRouters = {
   base,
@@ -44,6 +45,7 @@ export const demoRouters = {
   sleepStages,
   system,
   waterLevel,
+  workshop,
 } as const
 
 type AnyHandler = (input: unknown) => unknown
