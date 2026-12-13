@@ -281,7 +281,7 @@ describe('cardFeed', () => {
 
   it('warns that a quiet piezo channel can still look busy', () => {
     const { notes } = cardFeed('piezo', [input('Pod 2 cover', [{ type: 'piezo-dual' }], { spans: { left1: 3, right1: 18 } })], 0)
-    expect(notes).toEqual(['left1 spans 3 counts and right1 spans 18 counts in this record. The trace is scaled to fit, so a dead or unloaded piezo can still look busy.'])
+    expect(notes).toEqual(['left1 spans 3 counts and right1 spans 18 counts in this record: a dead, unloaded or perfectly still piezo. The waveform draws it flat or as amplified noise, depending on its scale.'])
   })
 
   it('reads the piezo spans of the selected record when several records share the type', () => {

@@ -256,7 +256,7 @@ export function cardFeed(card: WorkshopCard, records: ReadonlyArray<CardInput | 
   if (card === 'piezo') {
     const quiet = Object.entries(shown('piezo-dual')?.spans ?? {}).filter(([, span]) => span < QUIET_SPAN)
     if (quiet.length > 0) {
-      notes.push(`${quiet.map(([path, span]) => `${path} spans ${span} counts`).join(' and ')} in this record. The trace is scaled to fit, so a dead or unloaded piezo can still look busy.`)
+      notes.push(`${quiet.map(([path, span]) => `${path} spans ${span} counts`).join(' and ')} in this record: a dead, unloaded or perfectly still piezo. The waveform draws it flat or as amplified noise, depending on its scale.`)
     }
   }
   if (card === 'presence') {
