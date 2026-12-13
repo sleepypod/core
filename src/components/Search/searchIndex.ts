@@ -2,7 +2,7 @@ import type { I18n, MessageDescriptor } from '@lingui/core'
 import { msg } from '@lingui/core/macro'
 import type { LucideIcon } from 'lucide-react'
 import {
-  Activity, BookOpen, CalendarClock, Cpu, Database, HardDrive, HeartPulse, LayoutDashboard, ListChecks,
+  Activity, BookOpen, CalendarClock, Cpu, Database, FlaskConical, HardDrive, HeartPulse, LayoutDashboard, ListChecks,
   Moon, ScrollText, SlidersHorizontal, Stethoscope, Thermometer,
 } from 'lucide-react'
 import { NAV_ITEMS, type NavId } from '@/src/components/AppShell/navItems'
@@ -79,6 +79,7 @@ const SYSTEM_META: Record<SystemTab, { icon: LucideIcon, description: MessageDes
   sensors: { icon: Activity, description: msg`Raw sensor streams`, keywords: 'piezo capacitance frames stream raw' },
   storage: { icon: HardDrive, description: msg`Disk usage and recording`, keywords: 'disk space emmc recording full' },
   thermal: { icon: Thermometer, description: msg`Bed and water temperature history`, keywords: 'temperature heat water history' },
+  workshop: { icon: FlaskConical, description: msg`Edit field sensor payloads and see how they decode`, keywords: 'payload fixture decode cover pod frames test' },
 }
 
 const SLEEP_META: Record<SleepSection, { icon: LucideIcon, description: MessageDescriptor, keywords: string }> = {

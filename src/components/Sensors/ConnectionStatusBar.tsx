@@ -13,6 +13,8 @@ interface ConnectionStatusBarProps {
   lastFrameTime: number | null
   /** Stream toggled off by the user (Stop). */
   paused: boolean
+  /** Frames come from the payload workshop, not from the pod. */
+  simulated?: boolean
   onToggle: () => void
   className?: string
 }
@@ -68,19 +70,21 @@ export function ConnectionStatusBar({
   sensorCount,
   lastFrameTime,
   paused,
+  simulated,
   onToggle,
   className,
 }: ConnectionStatusBarProps) {
   const { text: age, fresh } = useFrameAge(paused ? null : lastFrameTime)
   const connected = !paused && status === 'connected'
-  const label = paused ? 'PAUSED' : connected && !fresh ? (lastFrameTime ? 'STALE' : 'WAITING') : STATUS_LABEL[status]
-  const tone = connected && !fresh ? { text: 'text-warn', dot: 'bg-warn' } : paused ? { text: 'text-fg-3', dot: 'bg-fg-3' } : STATUS_TONE[status]
+  const label = paused ? 'PAUSED' : connected && !fresh ? (lastFrameTime ? 'STALE' : 'WAITING') : connected && simulated ? 'SIMULATED' : STATUS_LABEL[status]
+  const tone = connected && (!fresh || simulated) ? { text: 'text-warn', dot: 'bg-warn' } : paused ? { text: 'text-fg-3', dot: 'bg-fg-3' } : STATUS_TONE[status]
   const title = !paused && status !== 'connected' && lastError ? lastError : undefined
 
   return (
     <div
       className={cn(
         'flex items-center gap-2.5 font-mono text-xs text-fg-2 min-[900px]:gap-3.5 min-[900px]:rounded-ctl min-[900px]:border min-[900px]:border-line min-[900px]:py-1.5 min-[900px]:pl-3 min-[900px]:pr-1.5',
+        connected && simulated && 'min-[900px]:border-warn-line',
         className,
       )}
       title={title}

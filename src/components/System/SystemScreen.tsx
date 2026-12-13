@@ -28,6 +28,10 @@ const DatabasesTab = dynamic(
   () => import('./DatabasesTab').then(m => m.DatabasesTab),
   { ssr: false, loading: TabLoading },
 )
+const WorkshopTab = dynamic(
+  () => import('./WorkshopTab').then(m => m.WorkshopTab),
+  { ssr: false, loading: TabLoading },
+)
 const HapticsTestCard = dynamic(
   () => import('@/src/components/diagnostics/HapticsTestCard').then(m => m.HapticsTestCard),
   { ssr: false, loading: TabLoading },
@@ -116,6 +120,7 @@ export function SystemScreen() {
               sensorCount={sensorCount}
               lastFrameTime={stream.lastSensorTime}
               paused={!streamEnabled}
+              simulated={stream.simulated}
               onToggle={() => setStreamEnabled(v => !v)}
             />
           )}
@@ -127,6 +132,7 @@ export function SystemScreen() {
         {tab === 'storage' && <StorageTab />}
         {tab === 'databases' && <DatabasesTab />}
         {tab === 'hardware' && <HapticsTestCard />}
+        {tab === 'workshop' && <WorkshopTab />}
       </div>
     </PullToRefresh>
   )
