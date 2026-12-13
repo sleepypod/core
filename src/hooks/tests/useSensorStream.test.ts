@@ -166,6 +166,7 @@ afterEach(() => {
     demoMock.calls = 0
     demoMock.socket = null
     sensorSingleton.socketFactory = null
+    sensorSingleton.state.simulated = false
   }
 })
 
@@ -1509,8 +1510,10 @@ describe('setSensorStreamSource', () => {
     act(() => pod.triggerMessage({ type: 'capSense2', ts: 100, left: { values: [1] }, right: { values: [2] } }))
     expect(stream.result.current.latestFrames.capSense2?.ts).toBe(100)
 
+    expect(stream.result.current.simulated).toBe(false)
     const socket = standIn()
     act(() => setSensorStreamSource(() => socket))
+    expect(stream.result.current.simulated).toBe(true)
     expect(pod.readyState).toBe(3)
     expect(stream.result.current.latestFrames).toEqual({})
     expect(stream.result.current.status).toBe('connecting')
@@ -1547,6 +1550,7 @@ describe('setSensorStreamSource', () => {
     const socket = standIn()
     act(() => setSensorStreamSource(() => socket))
     act(() => setSensorStreamSource(null))
+    expect(stream.result.current.simulated).toBe(false)
     expect(socket.readyState).toBe(3)
     expect(wsMock.sockets).toHaveLength(2)
     expect(sensorSingleton.ws).toBe(wsMock.sockets[1])

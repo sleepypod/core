@@ -41,6 +41,16 @@ describe('payload workshop catalog', () => {
     expect(capture(hubs, 'pod5-nats')).not.toBe(capture(covers, 'pod5-j57-nats'))
   })
 
+  it('keeps what is unusual about a unit as short quirks, apart from when it was captured', () => {
+    const { hubs, covers } = workshopCatalog()
+    expect(covers.find(c => c.id === 'pod2-nats')).toMatchObject({
+      note: 'Captured 2026-12-10',
+      quirks: ['Left piezo dead on this unit', 'Bed zones report no sensor'],
+    })
+    expect(hubs.find(h => h.id === 'pod5-nats')?.quirks).toEqual([])
+    expect(withLiveSource(workshopCatalog(), [{ type: 'frzTemp', ts: 1 }]).hubs.at(-1)?.quirks).toEqual([])
+  })
+
   it('shows sample buffers as number arrays: uint16 for piezo-sub, int32 for piezo-dual', () => {
     const sub = record('covers', 'pod2-nats', 'piezo-sub · empty bed')
     const left = (sub.left as { samples: number[] }).samples

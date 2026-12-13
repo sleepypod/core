@@ -51,6 +51,7 @@ import * as path from 'node:path'
 import { Decoder } from 'cbor-x'
 import { flushCapFrameWindows, recordCapFrame, resetCapFrameWindows } from './capFramePersistence'
 import { capSideChannels, capSideStatus } from './normalizeFrame'
+import { FrameArrivals } from './frameArrivals'
 import { discoverSensorSource } from './sensorSourceDiscovery'
 import { recordSensorSource, recordFirstSensorFrame } from '@/src/lib/serverPerformance'
 import { natsReachable, natsSubjectPrefixes, startNatsFrameSource } from './natsFrameSource'
@@ -180,6 +181,20 @@ const frameSeenAt = frameSeenGlobal.__sleepypodFrameSeenAt ??= new Map<string, n
 /** Epoch ms each sensor frame type was last received live (backlog replay excluded). */
 export function getSensorFrameTimes(): Record<string, number> {
   return Object.fromEntries(frameSeenAt)
+}
+
+// Kept outside streamState for the same reason as frameSeenAt.
+const frameArrivalsGlobal = globalThis as typeof globalThis & { __sleepypodFrameArrivals?: FrameArrivals }
+const frameArrivals = frameArrivalsGlobal.__sleepypodFrameArrivals ??= new FrameArrivals()
+
+/** How often each frame type is arriving live (backlog replay excluded), for the payload workshop. */
+export function getSensorFrameRates(): ReturnType<FrameArrivals['rates']> {
+  return frameArrivals.rates()
+}
+
+/** Whether the stream knows this frame type; an unknown one is still broadcast, but nothing ingests it. */
+export function isKnownSensorType(type: string): boolean {
+  return (ALL_SENSOR_TYPES as readonly string[]).includes(type) || SERVER_LISTENER_TYPES.has(type)
 }
 
 /** Latest broadcast frame of each sensor type, newest piezo frame included. */
@@ -1094,14 +1109,16 @@ function dispatchSensorFrame(frame: Record<string, unknown>, backlog = false): v
   streamState.recentFrames.add(frame)
   recordFirstSensorFrame()
   const frameType = frame.type as string
-  if (!backlog) frameSeenAt.set(frameType, Date.now())
+  if (!backlog) {
+    frameSeenAt.set(frameType, Date.now())
+    frameArrivals.record(frameType)
+  }
 
   // lps is recognized for diagnostic subscriptions only. Preserve its nested
   // payload and channel labels; no biometric consumer is wired for it.
   // New / out-of-scope firmware types (blanketReadings, …) pass through to
   // subscribers but are not ingested — log the first sight of each, once.
-  if (!(ALL_SENSOR_TYPES as readonly string[]).includes(frameType)
-    && !SERVER_LISTENER_TYPES.has(frameType)
+  if (!isKnownSensorType(frameType)
     && !streamState.warnedUnknownTypes.has(frameType)) {
     streamState.warnedUnknownTypes.add(frameType)
     console.warn('[sensorStream] unknown sensor frame type "%s" — broadcasting but not ingesting', frameType)

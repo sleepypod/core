@@ -260,6 +260,8 @@ export interface SensorStreamState {
   isSeeking: boolean
   /** Available time range for scrubbing (epoch seconds), or null if unknown. */
   timeRange: TimeRange | null
+  /** Frames come from a stand-in (see setSensorStreamSource), not from the pod. */
+  simulated: boolean
 }
 
 // ---------------------------------------------------------------------------
@@ -307,6 +309,7 @@ if (!g[SINGLETON_KEY]) {
       lastFrameTime: null,
       isSeeking: false,
       timeRange: null,
+      simulated: false,
     },
     waveformRequestId: 0,
     fpsTimestamps: [],
@@ -587,6 +590,7 @@ function disconnect() {
  */
 export function setSensorStreamSource(factory: (() => WebSocket) | null): void {
   singleton.socketFactory = factory
+  setState({ simulated: factory !== null })
   // The old socket's close would otherwise land after the new one opens and clear it.
   if (singleton.ws) singleton.ws.onopen = singleton.ws.onmessage = singleton.ws.onclose = singleton.ws.onerror = null
   disconnect()

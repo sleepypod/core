@@ -120,6 +120,7 @@ export function SystemScreen() {
               sensorCount={sensorCount}
               lastFrameTime={stream.lastSensorTime}
               paused={!streamEnabled}
+              simulated={stream.simulated}
               onToggle={() => setStreamEnabled(v => !v)}
             />
           )}

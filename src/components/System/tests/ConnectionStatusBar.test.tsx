@@ -62,6 +62,19 @@ describe('ConnectionStatusBar', () => {
     expect(screen.queryByText('12 fps')).toBeNull()
   })
 
+  it('says SIMULATED instead of LIVE while the workshop feeds the stream, but never hides a real problem', () => {
+    const { rerender } = render(<ConnectionStatusBar {...base} simulated />)
+    const status = () => screen.getByTestId('stream-status')
+    expect(status().textContent).toContain('SIMULATED')
+    expect(status().className).toContain('text-warn')
+    rerender(<ConnectionStatusBar {...base} simulated lastFrameTime={null} />)
+    expect(status().textContent).toContain('WAITING')
+    rerender(<ConnectionStatusBar {...base} simulated status="disconnected" />)
+    expect(status().textContent).toBe('OFFLINE')
+    rerender(<ConnectionStatusBar {...base} simulated paused />)
+    expect(status().textContent).toBe('PAUSED')
+  })
+
   it('switches to PAUSED with a Start button when paused', () => {
     const onToggle = vi.fn()
     render(<ConnectionStatusBar {...base} paused onToggle={onToggle} />)

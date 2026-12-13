@@ -21,6 +21,8 @@ export interface WorkshopSource {
   id: string
   label: string
   note: string
+  /** What is unusual about this hardware or this unit, each short enough for a chip. */
+  quirks: string[]
   /** Sources with the same capture were recorded together on one pod. */
   capture: string
   records: Array<{ id: string, label: string, record: WorkshopRecord }>
@@ -85,6 +87,8 @@ export function toWire(record: WorkshopRecord): WorkshopRecord {
 export interface WorkshopDecode {
   /** Size of the record as CBOR, the form the firmware publishes. */
   wireBytes: number
+  /** The same CBOR as base64, the form the test fixtures hold a payload in. */
+  payloadB64: string
   /** Frames the sensor stream would broadcast for it. */
   broadcast: WorkshopRecord[]
   /** The same frames as the web app reads them. */
@@ -95,7 +99,7 @@ export interface WorkshopDecode {
 export function decodeWorkshopRecord(record: WorkshopRecord): WorkshopDecode {
   const bytes = Buffer.from(encoder.encode(toWire(record)))
   const broadcast = decodeSensorFrames(bytes)
-  return { wireBytes: bytes.byteLength, broadcast, normalized: broadcast.map(normalizeFrame) }
+  return { wireBytes: bytes.byteLength, payloadB64: bytes.toString('base64'), broadcast, normalized: broadcast.map(normalizeFrame) }
 }
 
 const fromPayload = (payloadB64: string) => toEditable(decoder.decode(Buffer.from(payloadB64, 'base64')) as WorkshopRecord)
@@ -143,21 +147,24 @@ export function workshopCatalog(): WorkshopCatalog {
       {
         id: 'pod3-nats',
         label: 'Pod 3 hub · NATS firmware',
-        note: 'Field capture 2026-12-10. Pumps report voltage and current, with no rpm.',
+        note: 'Captured 2026-12-10',
+        quirks: ['Pumps report voltage and current, no rpm'],
         capture: 'pod3-pod2-cover',
         records: [entry('frzHealth', pod2Cover.frzHealth[0])],
       },
       {
         id: 'pod5-nats',
         label: 'Pod 5 hub · NATS firmware',
-        note: 'Field capture 2026-07-19.',
+        note: 'Captured 2026-07-19',
+        quirks: [],
         capture: 'pod5-nats',
         records: nats.frames.filter(f => f.type.startsWith('frz')).map(f => entry(f.type, f)),
       },
       {
         id: 'pod4-pod5-raw',
         label: 'Pod 4 / Pod 5 hub · .RAW firmware',
-        note: 'Captured 2026-03-22.',
+        note: 'Captured 2026-03-22',
+        quirks: [],
         capture: 'pod4-pod5-raw',
         records: rawV2(true),
       },
@@ -166,7 +173,8 @@ export function workshopCatalog(): WorkshopCatalog {
       {
         id: 'pod2-nats',
         label: 'Pod 2 cover · NATS firmware',
-        note: 'Field capture 2026-12-10. Left piezo is dead on this unit; bed zones report no sensor.',
+        note: 'Captured 2026-12-10',
+        quirks: ['Left piezo dead on this unit', 'Bed zones report no sensor'],
         capture: 'pod3-pod2-cover',
         records: [
           entry('piezo-sub · empty bed', pod2Cover.piezoSub[0]),
@@ -180,14 +188,16 @@ export function workshopCatalog(): WorkshopCatalog {
       {
         id: 'pod5-nats',
         label: 'Pod 5 cover · NATS firmware',
-        note: 'Field capture 2026-07-19.',
+        note: 'Captured 2026-07-19',
+        quirks: [],
         capture: 'pod5-nats',
         records: nats.frames.filter(f => !f.type.startsWith('frz')).map(f => entry(f.type, f)),
       },
       {
         id: 'pod5-j57-nats',
         label: 'Pod 5 J57 cover · NATS firmware',
-        note: 'Field capture 2026-11-19, still sleeper on the left. No Blanket attached.',
+        note: 'Captured 2026-11-19',
+        quirks: ['Still sleeper on the left', 'No Blanket attached'],
         capture: 'pod5-j57',
         records: [
           entry('capSense · sleeper on left', pod5J57.capSense[0]),
@@ -198,7 +208,8 @@ export function workshopCatalog(): WorkshopCatalog {
       {
         id: 'pod4-pod5-raw',
         label: 'Pod 4 / Pod 5 cover · .RAW firmware',
-        note: 'capSense2 and bedTemp2 dialect, captured 2026-03-22.',
+        note: 'Captured 2026-03-22',
+        quirks: ['capSense2 and bedTemp2 dialect'],
         capture: 'pod4-pod5-raw',
         records: rawV2(false),
       },
@@ -219,7 +230,8 @@ export function withLiveSource(base: WorkshopCatalog, frames: ReadonlyArray<Work
     return [{
       id: LIVE_SOURCE,
       label: hub ? 'This pod\u2019s hub (live)' : 'This pod\u2019s cover (live)',
-      note: 'Latest frame of each type from this pod, as broadcast. Reload to refresh.',
+      note: 'Latest frame of each type, as broadcast',
+      quirks: [],
       capture: LIVE_SOURCE,
       records,
     }]
