@@ -37,6 +37,8 @@ export interface SideCardProps {
   powerDisabled: boolean
   holdMinutes: number
   onHoldChange: (minutes: number) => void
+  offWhenHoldEnds: boolean
+  onOffWhenHoldEndsChange: (on: boolean) => void
   onPreview: (f: number) => void
   onCommit: (f: number) => void
   onStep: (delta: number) => void
@@ -96,6 +98,8 @@ export function SideCard({
   powerDisabled,
   holdMinutes,
   onHoldChange,
+  offWhenHoldEnds,
+  onOffWhenHoldEndsChange,
   onPreview,
   onCommit,
   onStep,
@@ -230,7 +234,7 @@ export function SideCard({
                 </div>
               )}
 
-              <HoldDurationRow holdMinutes={holdMinutes} onDurationChange={onHoldChange} />
+              <HoldDurationRow holdMinutes={holdMinutes} onDurationChange={onHoldChange} offWhenHoldEnds={offWhenHoldEnds} onOffWhenHoldEndsChange={onOffWhenHoldEndsChange} />
             </>
           )}
     </Card>

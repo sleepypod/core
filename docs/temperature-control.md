@@ -36,6 +36,16 @@ a hold.
 {"side":"left","temperature":75,"holdMinutes":60}
 ```
 
+A hold alone never powers the side off. To end heating/cooling together with
+the hold, send a `duration` of the same length:
+
+```json
+{"side":"left","temperature":75,"holdMinutes":120,"duration":7200}
+```
+
+The web UI does this when "Turn off when hold ends" is on (off by default) and
+then shows "Manual hold · off at …" instead of "… until …".
+
 Read ownership with `GET /api/device/temperature/control?side=left`:
 
 ```json
@@ -44,11 +54,15 @@ Read ownership with `GET /api/device/temperature/control?side=left`:
   "requestId":"manual",
   "targetTemperature":75,
   "holdUntil":1790636400000,
+  "powerOffAt":null,
   "blocked":null
 }
 ```
 
-`holdUntil` is Unix epoch **milliseconds**, or null. `source` is `manual`,
+`holdUntil` is Unix epoch **milliseconds**, or null. `powerOffAt` is the
+epoch-millisecond hardware cutoff from an explicit `duration` (or a bounded
+Autopilot/schedule request), or null when the run is open-ended or the side is
+off. `source` is `manual`,
 `run-once`, `autopilot`, `schedule`, or null. `blocked` is `safety`, `off`, or
 null. The target in this control object is always Fahrenheit, including when
 the surrounding device-status request chooses Celsius. The ordinary hardware

@@ -109,8 +109,8 @@ describe('automations.tonight', () => {
   it('reports the owner, the live hold and the last setpoint autopilot sent per side', async () => {
     const now = Date.now()
     control.status = {
-      left: { source: 'manual', requestId: 'm', targetTemperature: 81, holdUntil: now + 60_000, blocked: null },
-      right: { source: 'autopilot', requestId: 'r', targetTemperature: 78, holdUntil: null, blocked: null },
+      left: { source: 'manual', requestId: 'm', targetTemperature: 81, holdUntil: now + 60_000, powerOffAt: null, blocked: null },
+      right: { source: 'autopilot', requestId: 'r', targetTemperature: 78, holdUntil: null, powerOffAt: null, blocked: null },
     }
     states.primary.rows.push([
       { side: 'left', temperature: 81, startedAt: now - 60_000, expiresAt: now + 60_000 },

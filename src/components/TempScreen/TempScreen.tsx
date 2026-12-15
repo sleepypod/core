@@ -115,6 +115,7 @@ export const TempScreen = () => {
     return () => window.removeEventListener('keydown', onKey)
   }, [showStage, setView])
   const [holdMinutes, setHoldMinutes] = useState(30)
+  const [offWhenHoldEnds, setOffWhenHoldEnds] = useState(false)
   const refetchStatus = () => {
     void refetch()
   }
@@ -123,8 +124,8 @@ export const TempScreen = () => {
   const { notices, blocked } = useTempNotices(status, refetchStatus, { enabled: !showStage })
 
   const controls = {
-    left: useSideTemperature('left', status?.leftSide, holdMinutes, refetch, blocked.left),
-    right: useSideTemperature('right', status?.rightSide, holdMinutes, refetch, blocked.right),
+    left: useSideTemperature('left', status?.leftSide, holdMinutes, refetch, blocked.left, offWhenHoldEnds),
+    right: useSideTemperature('right', status?.rightSide, holdMinutes, refetch, blocked.right, offWhenHoldEnds),
   }
 
   // Stepper variant: Night / Dawn read and edit tonight's schedule per side.
@@ -264,6 +265,8 @@ export const TempScreen = () => {
               powerDisabled={c.powerPending || blocked[side]}
               holdMinutes={holdMinutes}
               onHoldChange={setHoldMinutes}
+              offWhenHoldEnds={offWhenHoldEnds}
+              onOffWhenHoldEndsChange={setOffWhenHoldEnds}
               onPreview={f => handlePreview(side, f)}
               onCommit={f => handleCommit(side, f)}
               onStep={delta => handleStep(side, delta)}

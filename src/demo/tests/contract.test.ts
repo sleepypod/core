@@ -6,7 +6,7 @@
  * (refinements, enums, ranges, nullability).
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ZodType } from 'zod'
 import { appRouter } from '@/src/server/routers/app'
 import { demoRouters } from '../handlers'
@@ -127,9 +127,28 @@ describe('demo handlers honour the real router contracts', () => {
   describe('mutations persist into later reads', () => {
     it('drives the device', async () => {
       await call('device.setTemperature', { side: 'left', temperature: 70, holdMinutes: 30 })
-      const status = await call<{ temperatureControl: { left: { source: string, holdUntil: number | null } } }>('device.getStatus', { unit: 'F' })
+      const status = await call<{ temperatureControl: { left: { source: string, holdUntil: number | null, powerOffAt: number | null } } }>('device.getStatus', { unit: 'F' })
       expect(status.temperatureControl.left.source).toBe('manual')
       expect(status.temperatureControl.left.holdUntil).not.toBeNull()
+
+      expect(status.temperatureControl.left.powerOffAt).toBeNull()
+
+      // A hardware duration is a cutoff: the side powers off once it passes.
+      interface Control { temperatureControl: { left: { holdUntil: number | null, powerOffAt: number | null, blocked: string | null } } }
+      const start = Date.now()
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+      try {
+        await call('device.setTemperature', { side: 'left', temperature: 70, holdMinutes: 120, duration: 7200 })
+        const bounded = (await call<Control>('device.getStatus', { unit: 'F' })).temperatureControl.left
+        expect(bounded).toMatchObject({ holdUntil: start + 7_200_000, powerOffAt: start + 7_200_000, blocked: null })
+        clock.mockReturnValue(start + 7_200_000)
+        const ended = (await call<Control>('device.getStatus', { unit: 'F' })).temperatureControl.left
+        expect(ended).toMatchObject({ holdUntil: null, powerOffAt: null, blocked: 'off' })
+      }
+      finally {
+        clock.mockRestore()
+      }
+      await call('device.setTemperature', { side: 'left', temperature: 70, holdMinutes: 30 })
 
       await call('device.resumeTemperature', { side: 'left' })
       await call('device.setPower', { side: 'right', powered: false })
