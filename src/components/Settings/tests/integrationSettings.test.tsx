@@ -22,10 +22,11 @@ vi.mock('@/src/utils/trpc', () => {
     }),
   })
   return { trpc: {
-    useUtils: () => ({ archivePush: { getConfig: { invalidate: mock.invalidate } }, homekit: { getStatus: { invalidate: mock.invalidate } }, settings: { getAll: { invalidate: mock.invalidate } } }),
+    useUtils: () => ({ archivePush: { getConfig: { invalidate: mock.invalidate } }, homekit: { getStatus: { invalidate: mock.invalidate } }, settings: { getAll: { invalidate: mock.invalidate } }, device: { getStatus: { invalidate: mock.invalidate } } }),
     archivePush: { getConfig: endpoint('config'), setConfig: endpoint('save'), generateKey: endpoint('generate'), testConnection: endpoint('test') },
     homekit: { getStatus: endpoint('homekit'), setEnabled: endpoint('enable'), unpair: endpoint('unpair') },
     settings: { updateDevice: endpoint('device') }, system: { triggerUpdate: endpoint('restart') },
+    device: { getStatus: endpoint('status'), startPriming: endpoint('prime') },
   } }
 })
 beforeEach(() => {
@@ -146,7 +147,7 @@ it('commits LED changes on release, clamps recovery inputs and confirms restarts
   mock.error = new Error('Save failed')
   mock.success = true
   rerender(<DeviceSettingsForm device={{ ...device, timezone: 'Europe/London' }} />)
-  expect(screen.getAllByText('Save failed')).toHaveLength(2)
+  expect(screen.getAllByText('Save failed')).toHaveLength(3)
   expect(screen.getByText('Service restarting — reconnecting…')).toBeTruthy()
 })
 
@@ -168,6 +169,19 @@ it('restores the saved time format when the pod rejects the change', () => {
   fireEvent.click(tabs.getByRole('tab', { name: '24-hour' }))
   expect(mock.calls).toHaveBeenLastCalledWith('device', { timeFormat: '24h' })
   expect(tabs.getByRole('tab', { selected: true }).textContent).toBe('12-hour')
+})
+
+it('starts a manual prime once status is known and disables it while the pod is priming', () => {
+  const { rerender } = render(<DeviceSettingsForm device={device} />)
+  expect(screen.getByRole('button', { name: 'Start prime' }).hasAttribute('disabled')).toBe(true)
+  mock.data.status = { isPriming: false }
+  rerender(<DeviceSettingsForm device={device} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Start prime' }))
+  expect(mock.calls).toHaveBeenLastCalledWith('prime', {})
+  expect(mock.invalidate).toHaveBeenCalled()
+  mock.data.status = { isPriming: true }
+  rerender(<DeviceSettingsForm device={device} />)
+  expect(screen.getByRole('button', { name: 'Priming…' }).hasAttribute('disabled')).toBe(true)
 })
 
 it('reconnects by reloading the current page', () => {

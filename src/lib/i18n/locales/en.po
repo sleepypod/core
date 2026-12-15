@@ -158,7 +158,7 @@ msgstr "Activity"
 msgid "Added readings"
 msgstr "Added readings"
 
-#: src/components/Search/searchIndex.ts:125
+#: src/components/Search/searchIndex.ts:126
 msgid "Adds the pod to Apple Home. Local-only — no Apple servers."
 msgstr "Adds the pod to Apple Home. Local-only — no Apple servers."
 
@@ -248,11 +248,11 @@ msgstr "Attempt {0}"
 msgid "Auto power-off cap"
 msgstr "Auto power-off cap"
 
-#: src/components/Search/searchIndex.ts:136
+#: src/components/Search/searchIndex.ts:137
 msgid "Auto-off"
 msgstr "Auto-off"
 
-#: src/components/Search/searchIndex.ts:137
+#: src/components/Search/searchIndex.ts:138
 msgid "Auto-on"
 msgstr "Auto-on"
 
@@ -264,7 +264,7 @@ msgstr "Automations that adjust the bed for you"
 msgid "Available reference records by metric (across revisions)"
 msgstr "Available reference records by metric (across revisions)"
 
-#: src/components/Search/searchIndex.ts:135
+#: src/components/Search/searchIndex.ts:136
 msgid "Away mode"
 msgstr "Away mode"
 
@@ -304,7 +304,7 @@ msgstr "Baseline shared MAE"
 msgid "Bed and water temperature history"
 msgstr "Bed and water temperature history"
 
-#: src/components/Search/searchIndex.ts:133
+#: src/components/Search/searchIndex.ts:134
 msgid "Bed setup"
 msgstr "Bed setup"
 
@@ -372,11 +372,11 @@ msgstr "Breathing tuning"
 msgid "Breathing-rate interval limits"
 msgstr "Breathing-rate interval limits"
 
-#: src/components/Search/searchIndex.ts:118
+#: src/components/Search/searchIndex.ts:119
 msgid "Brightness of the pod’s light"
 msgstr "Brightness of the pod’s light"
 
-#: src/components/Search/searchIndex.ts:129
+#: src/components/Search/searchIndex.ts:130
 msgid "Broker connection"
 msgstr "Broker connection"
 
@@ -526,7 +526,7 @@ msgstr "Choose a template"
 msgid "Choose the protocol before looking at results. Creating an experiment does not run a job or apply a profile."
 msgstr "Choose the protocol before looking at results. Creating an experiment does not run a job or apply a profile."
 
-#: src/components/Search/searchIndex.ts:133
+#: src/components/Search/searchIndex.ts:134
 msgid "Choose who normally sleeps here"
 msgstr "Choose who normally sleeps here"
 
@@ -542,7 +542,7 @@ msgstr "Circles are recomputed readings; squares are reference points; horizonta
 msgid "Circulates water to clear air from the lines"
 msgstr "Circulates water to clear air from the lines"
 
-#: src/components/Search/searchIndex.ts:141
+#: src/components/Search/searchIndex.ts:142
 msgid "Cleanup"
 msgstr "Cleanup"
 
@@ -812,11 +812,11 @@ msgstr "Deviation from Apple Watch"
 msgid "Deviation window"
 msgstr "Deviation window"
 
-#: src/components/Search/searchIndex.ts:119
+#: src/components/Search/searchIndex.ts:120
 msgid "Dims the LED overnight"
 msgstr "Dims the LED overnight"
 
-#: src/components/Search/searchIndex.ts:145
+#: src/components/Search/searchIndex.ts:146
 msgid "Disk"
 msgstr "Disk"
 
@@ -824,7 +824,7 @@ msgstr "Disk"
 msgid "Disk usage and recording"
 msgstr "Disk usage and recording"
 
-#: src/components/Search/searchIndex.ts:252
+#: src/components/Search/searchIndex.ts:253
 msgid "Docs"
 msgstr "Docs"
 
@@ -841,7 +841,7 @@ msgstr "Dropping readings can lower own-support error. Duplicate timestamps are 
 msgid "Durations cover sequential Python work through result generation. Memory is the largest process lifetime peak. These measurements exclude coordinator and scoring costs and do not establish live ingestion health."
 msgstr "Durations cover sequential Python work through result generation. Memory is the largest process lifetime peak. These measurements exclude coordinator and scoring costs and do not establish live ingestion health."
 
-#: src/components/Search/searchIndex.ts:139
+#: src/components/Search/searchIndex.ts:140
 msgid "Each 5-minute epoch takes the first rule that matches"
 msgstr "Each 5-minute epoch takes the first rule that matches"
 
@@ -1253,11 +1253,11 @@ msgstr "Holdout accesses recorded for this experiment: {0}"
 msgid "Holdout is the number to trust; tuning nights were used to pick these values."
 msgstr "Holdout is the number to trust; tuning nights were used to pick these values."
 
-#: src/components/Search/searchIndex.ts:128
+#: src/components/Search/searchIndex.ts:129
 msgid "Home Assistant discovery"
 msgstr "Home Assistant discovery"
 
-#: src/components/Search/searchIndex.ts:125
+#: src/components/Search/searchIndex.ts:126
 msgid "HomeKit bridge"
 msgstr "HomeKit bridge"
 
@@ -1290,11 +1290,11 @@ msgstr "HR MAE / bias ({0})"
 msgid "HRV"
 msgstr "HRV"
 
-#: src/components/biometrics/BiometricsPage.tsx:549
+#: src/components/biometrics/BiometricsPage.tsx:550
 msgid "HRV definition"
 msgstr "HRV definition"
 
-#: src/components/biometrics/BiometricsPage.tsx:267
+#: src/components/biometrics/BiometricsPage.tsx:268
 msgid "HRV definitions differ or are partly unknown. A combined HRV average is unavailable."
 msgstr "HRV definitions differ or are partly unknown. A combined HRV average is unavailable."
 
@@ -1442,7 +1442,7 @@ msgstr "Inspect session {0}"
 msgid "Inspect stage traces"
 msgstr "Inspect stage traces"
 
-#: src/components/Search/searchIndex.ts:143
+#: src/components/Search/searchIndex.ts:144
 msgid "Installed version and updates"
 msgstr "Installed version and updates"
 
@@ -1455,7 +1455,7 @@ msgstr "Insufficient evidence for validated improvement"
 msgid "Insufficient paired nights"
 msgstr "Insufficient paired nights"
 
-#: src/components/Search/searchIndex.ts:131
+#: src/components/Search/searchIndex.ts:132
 msgid "Internet access"
 msgstr "Internet access"
 
@@ -1534,11 +1534,11 @@ msgstr "latest {0}"
 msgid "latest MAE {0}, bias {1} {unit}"
 msgstr "latest MAE {0}, bias {1} {unit}"
 
-#: src/components/Search/searchIndex.ts:118
+#: src/components/Search/searchIndex.ts:119
 msgid "LED brightness"
 msgstr "LED brightness"
 
-#: src/components/Search/searchIndex.ts:119
+#: src/components/Search/searchIndex.ts:120
 msgid "LED night mode"
 msgstr "LED night mode"
 
@@ -1563,7 +1563,7 @@ msgstr "Limitations"
 msgid "Linking Watch data already on the pod…"
 msgstr "Linking Watch data already on the pod…"
 
-#: src/components/Search/searchIndex.ts:131
+#: src/components/Search/searchIndex.ts:132
 msgid "Local only keeps the pod from reaching external servers"
 msgstr "Local only keeps the pod from reaching external servers"
 
@@ -1682,7 +1682,7 @@ msgstr "Missing evidence: {reason}"
 msgid "Missing observations remain missing. The IBI variability index is not clinical RMSSD."
 msgstr "Missing observations remain missing. The IBI variability index is not clinical RMSSD."
 
-#: src/components/Search/searchIndex.ts:127
+#: src/components/Search/searchIndex.ts:128
 msgid "MQTT bridge"
 msgstr "MQTT bridge"
 
@@ -2370,11 +2370,15 @@ msgstr "Previous report nights"
 msgid "Previous trace page"
 msgstr "Previous trace page"
 
+#: src/components/Search/searchIndex.ts:118
+msgid "Prime now"
+msgstr "Prime now"
+
 #: src/components/biometrics/Calibration/ShadowReport.tsx:16
 msgid "Processing failed."
 msgstr "Processing failed."
 
-#: src/components/biometrics/BiometricsPage.tsx:548
+#: src/components/biometrics/BiometricsPage.tsx:549
 msgid "Processing run"
 msgstr "Processing run"
 
@@ -2426,11 +2430,11 @@ msgstr "Prospective observations"
 msgid "Protocol hash"
 msgstr "Protocol hash"
 
-#: src/components/Search/searchIndex.ts:128
+#: src/components/Search/searchIndex.ts:129
 msgid "Publishes climate, switch and sensor entities"
 msgstr "Publishes climate, switch and sensor entities"
 
-#: src/components/Search/searchIndex.ts:127
+#: src/components/Search/searchIndex.ts:128
 msgid "Publishes status and biometrics, accepts commands"
 msgstr "Publishes status and biometrics, accepts commands"
 
@@ -2484,7 +2488,7 @@ msgstr "Raw sensor streams"
 msgid "Reading RAW archives · {0} / {1}"
 msgstr "Reading RAW archives · {0} / {1}"
 
-#: src/components/Search/searchIndex.ts:140
+#: src/components/Search/searchIndex.ts:141
 msgid "Readings outside these limits are ignored"
 msgstr "Readings outside these limits are ignored"
 
@@ -2522,7 +2526,7 @@ msgstr "Recomputed readings and compatible frozen references in the selected met
 
 #. placeholder {0}: summaryQ.data.provenance.configurationCount
 #. placeholder {1}: summaryQ.data.provenance.unknownConfigurationRows
-#: src/components/biometrics/BiometricsPage.tsx:254
+#: src/components/biometrics/BiometricsPage.tsx:255
 msgid "Recorded configurations: {0}; readings with unknown configuration: {1}."
 msgstr "Recorded configurations: {0}; readings with unknown configuration: {1}."
 
@@ -3116,7 +3120,7 @@ msgstr "Selected sessions: {0} / 60"
 msgid "Sensor baselines for piezo, capacitance and temperature"
 msgstr "Sensor baselines for piezo, capacitance and temperature"
 
-#: src/components/Search/searchIndex.ts:120
+#: src/components/Search/searchIndex.ts:121
 msgid "Sensor data source"
 msgstr "Sensor data source"
 
@@ -3176,11 +3180,11 @@ msgstr "Show all {0}"
 msgid "Show recent"
 msgstr "Show recent"
 
-#: src/components/Search/searchIndex.ts:134
+#: src/components/Search/searchIndex.ts:135
 msgid "Side name"
 msgstr "Side name"
 
-#: src/components/Search/searchIndex.ts:140
+#: src/components/Search/searchIndex.ts:141
 msgid "Signal limits"
 msgstr "Signal limits"
 
@@ -3232,7 +3236,7 @@ msgstr "Sleeper: {0}"
 msgid "Smooth isolated epochs"
 msgstr "Smooth isolated epochs"
 
-#: src/components/Search/searchIndex.ts:141
+#: src/components/Search/searchIndex.ts:142
 msgid "Smoothing applied after the rules"
 msgstr "Smoothing applied after the rules"
 
@@ -3240,7 +3244,7 @@ msgstr "Smoothing applied after the rules"
 msgid "Snapshot hash"
 msgstr "Snapshot hash"
 
-#: src/components/Search/searchIndex.ts:143
+#: src/components/Search/searchIndex.ts:144
 msgid "Software"
 msgstr "Software"
 
@@ -3301,7 +3305,7 @@ msgstr "Stage replay available"
 msgid "Stage replay unavailable"
 msgstr "Stage replay unavailable"
 
-#: src/components/Search/searchIndex.ts:139
+#: src/components/Search/searchIndex.ts:140
 msgid "Stage rules"
 msgstr "Stage rules"
 
@@ -3323,6 +3327,10 @@ msgstr "Start"
 msgid "Start (UTC)"
 msgstr "Start (UTC)"
 
+#: src/components/Search/searchIndex.ts:118
+msgid "Start a prime right away, e.g. after refilling the tank"
+msgstr "Start a prime right away, e.g. after refilling the tank"
+
 #: src/components/biometrics/Calibration/ProfileLibrary.tsx:21
 msgid "Start from current profile"
 msgstr "Start from current profile"
@@ -3343,7 +3351,7 @@ msgstr "Stop observation"
 msgid "Stop recorded"
 msgstr "Stop recorded"
 
-#: src/components/Search/searchIndex.ts:145
+#: src/components/Search/searchIndex.ts:146
 msgid "Storage used on the pod"
 msgstr "Storage used on the pod"
 
@@ -3384,11 +3392,11 @@ msgstr "System defaults"
 msgid "Tables, sizes and maintenance for the pod databases"
 msgstr "Tables, sizes and maintenance for the pod databases"
 
-#: src/components/Search/searchIndex.ts:122
+#: src/components/Search/searchIndex.ts:123
 msgid "Tap gestures"
 msgstr "Tap gestures"
 
-#: src/components/Search/searchIndex.ts:122
+#: src/components/Search/searchIndex.ts:123
 msgid "Tap the top of the cover on your side"
 msgstr "Tap the top of the cover on your side"
 
@@ -3404,7 +3412,7 @@ msgstr "Temperature curves, power and alarms"
 msgid "Temperature unit"
 msgstr "Temperature unit"
 
-#: src/components/Search/searchIndex.ts:135
+#: src/components/Search/searchIndex.ts:136
 msgid "Temporarily pause a sleeper’s tracking and alarms"
 msgstr "Temporarily pause a sleeper’s tracking and alarms"
 
@@ -3416,7 +3424,7 @@ msgstr "tested on save"
 msgid "The archive directory is unavailable."
 msgstr "The archive directory is unavailable."
 
-#: src/components/biometrics/BiometricsPage.tsx:250
+#: src/components/biometrics/BiometricsPage.tsx:251
 msgid "The current pod algorithm reports a window IBI variability index, not clinical RMSSD. Older readings may have an unknown definition."
 msgstr "The current pod algorithm reports a window IBI variability index, not clinical RMSSD. Older readings may have an unknown definition."
 
@@ -3526,7 +3534,7 @@ msgstr "Theme"
 msgid "These are descriptive agreement results, not clinical accuracy, independent holdout evidence, or authorization to activate a profile."
 msgstr "These are descriptive agreement results, not clinical accuracy, independent holdout evidence, or authorization to activate a profile."
 
-#: src/components/biometrics/BiometricsPage.tsx:249
+#: src/components/biometrics/BiometricsPage.tsx:250
 msgid "These are original recorded readings. Charts separate known processing runs and HRV definitions. Legacy readings with unknown provenance remain unverified."
 msgstr "These are original recorded readings. Charts separate known processing runs and HRV definitions. Legacy readings with unknown provenance remain unverified."
 
@@ -3686,11 +3694,11 @@ msgstr "Tuning"
 msgid "Turn sides off after a set number of hours"
 msgstr "Turn sides off after a set number of hours"
 
-#: src/components/Search/searchIndex.ts:136
+#: src/components/Search/searchIndex.ts:137
 msgid "Turns a side off after you leave the bed"
 msgstr "Turns a side off after you leave the bed"
 
-#: src/components/Search/searchIndex.ts:137
+#: src/components/Search/searchIndex.ts:138
 msgid "Turns a side on once you’ve settled into bed"
 msgstr "Turns a side on once you’ve settled into bed"
 
@@ -3722,8 +3730,8 @@ msgstr "Unit: {0}; range: {1}–{2}; default: {3}; original: {4}"
 msgid "Units"
 msgstr "Units"
 
-#: src/components/biometrics/BiometricsPage.tsx:548
 #: src/components/biometrics/BiometricsPage.tsx:549
+#: src/components/biometrics/BiometricsPage.tsx:550
 #: src/components/biometrics/Calibration/NumericTrace.tsx:111
 msgid "Unknown"
 msgstr "Unknown"
@@ -3736,7 +3744,7 @@ msgstr "Unmatched observations"
 msgid "Unmatched references"
 msgstr "Unmatched references"
 
-#: src/components/Search/searchIndex.ts:144
+#: src/components/Search/searchIndex.ts:145
 msgid "Update channel"
 msgstr "Update channel"
 
@@ -3744,7 +3752,7 @@ msgstr "Update channel"
 msgid "Upload Apple Watch data to see how far this side's readings sit from the Watch, night by night."
 msgstr "Upload Apple Watch data to see how far this side's readings sit from the Watch, night by night."
 
-#: src/components/Search/searchIndex.ts:129
+#: src/components/Search/searchIndex.ts:130
 msgid "URL, TLS, credentials and topic prefix"
 msgstr "URL, TLS, credentials and topic prefix"
 
@@ -3815,7 +3823,7 @@ msgstr "Waiting for the observation window."
 msgid "Wake"
 msgstr "Wake"
 
-#: src/components/biometrics/BiometricsPage.tsx:291
+#: src/components/biometrics/BiometricsPage.tsx:292
 msgid "Watch SDNN, Watch RMSSD and sleepypod’s window-based IBI variability index use different calculations. They cannot be directly converted; compare their trends, not their absolute values."
 msgstr "Watch SDNN, Watch RMSSD and sleepypod’s window-based IBI variability index use different calculations. They cannot be directly converted; compare their trends, not their absolute values."
 
@@ -3823,11 +3831,11 @@ msgstr "Watch SDNN, Watch RMSSD and sleepypod’s window-based IBI variability i
 msgid "Waveform dataset retained: {published}"
 msgstr "Waveform dataset retained: {published}"
 
-#: src/components/Search/searchIndex.ts:123
+#: src/components/Search/searchIndex.ts:124
 msgid "What a tap does to a ringing alarm"
 msgstr "What a tap does to a ringing alarm"
 
-#: src/components/Search/searchIndex.ts:134
+#: src/components/Search/searchIndex.ts:135
 msgid "What each side is called"
 msgstr "What each side is called"
 
@@ -3851,15 +3859,15 @@ msgstr "When the HRV index is reported"
 msgid "Where schedules and nights are anchored"
 msgstr "Where schedules and nights are anchored"
 
-#: src/components/Search/searchIndex.ts:120
+#: src/components/Search/searchIndex.ts:121
 msgid "Which firmware pipeline the pod reads"
 msgstr "Which firmware pipeline the pod reads"
 
-#: src/components/Search/searchIndex.ts:144
+#: src/components/Search/searchIndex.ts:145
 msgid "Which releases the pod installs"
 msgstr "Which releases the pod installs"
 
-#: src/components/Search/searchIndex.ts:123
+#: src/components/Search/searchIndex.ts:124
 msgid "While an alarm is ringing"
 msgstr "While an alarm is ringing"
 

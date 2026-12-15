@@ -115,6 +115,7 @@ const SETTINGS: ReadonlyArray<{ section: SectionId, title: MessageDescriptor, de
   { section: 'device', title: msg`Pump stall protection`, description: msg`Powers a side off when the pump stalls`, keywords: 'pump stall rpm protection water flow trip threshold dwell recovery' },
   { section: 'device', title: msg`Daily reboot`, description: msg`Restart the pod once a day`, keywords: 'restart reboot maintenance nightly' },
   { section: 'device', title: msg`Daily prime`, description: msg`Circulates water to clear air from the lines`, keywords: 'prime priming water air bubbles maintenance' },
+  { section: 'device', title: msg`Prime now`, description: msg`Start a prime right away, e.g. after refilling the tank`, keywords: 'prime priming manual start refill drain empty water air bubbles' },
   { section: 'device', title: msg`LED brightness`, description: msg`Brightness of the pod’s light`, keywords: 'led light brightness dim indicator' },
   { section: 'device', title: msg`LED night mode`, description: msg`Dims the LED overnight`, keywords: 'dim overnight sleep' },
   { section: 'device', title: msg`Sensor data source`, description: msg`Which firmware pipeline the pod reads`, keywords: 'firmware sensor stream frames source' },
