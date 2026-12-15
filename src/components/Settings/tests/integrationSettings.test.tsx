@@ -171,8 +171,11 @@ it('restores the saved time format when the pod rejects the change', () => {
   expect(tabs.getByRole('tab', { selected: true }).textContent).toBe('12-hour')
 })
 
-it('starts a manual prime and disables it while the pod is priming', () => {
+it('starts a manual prime once status is known and disables it while the pod is priming', () => {
   const { rerender } = render(<DeviceSettingsForm device={device} />)
+  expect(screen.getByRole('button', { name: 'Start prime' }).hasAttribute('disabled')).toBe(true)
+  mock.data.status = { isPriming: false }
+  rerender(<DeviceSettingsForm device={device} />)
   fireEvent.click(screen.getByRole('button', { name: 'Start prime' }))
   expect(mock.calls).toHaveBeenLastCalledWith('prime', {})
   expect(mock.invalidate).toHaveBeenCalled()

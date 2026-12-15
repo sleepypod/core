@@ -131,7 +131,8 @@ export function DeviceSettingsForm({ device }: { device: DeviceSettings }) {
 
   const rebootMutation = trpc.system.triggerUpdate.useMutation()
 
-  // Manual prime, e.g. after draining and refilling the tank.
+  // Manual prime, e.g. after draining and refilling the tank. Held until the
+  // first status arrives so a prime already underway isn't started twice.
   const deviceStatus = trpc.device.getStatus.useQuery({}, { refetchInterval: 10_000 })
   const primeMutation = trpc.device.startPriming.useMutation({
     onSuccess: () => utils.device.getStatus.invalidate(),
@@ -505,7 +506,7 @@ export function DeviceSettingsForm({ device }: { device: DeviceSettings }) {
             size="sm"
             icon={Play}
             onClick={() => primeMutation.mutate({})}
-            disabled={primeMutation.isPending || isPriming}
+            disabled={primeMutation.isPending || isPriming || !deviceStatus.data}
           >
             {isPriming ? 'Priming…' : primeMutation.isPending ? 'Starting…' : 'Start prime'}
           </Button>
