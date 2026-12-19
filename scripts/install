@@ -1528,6 +1528,10 @@ EOF
 source "$INSTALL_DIR/scripts/lib/journald-helpers"
 install_journald_config
 
+# Pin NTP to IPs so the clock syncs with internet access off (no DNS needed)
+source "$INSTALL_DIR/scripts/lib/timesync-helpers"
+install_timesyncd_config
+
 # Install CLI tools from scripts/bin/ BEFORE the service starts. The systemd
 # unit's ExecStartPre references /usr/local/bin/sp-maintenance — if these
 # binaries aren't in place by the time systemctl restart fires below, the

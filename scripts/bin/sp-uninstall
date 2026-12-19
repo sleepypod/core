@@ -113,6 +113,10 @@ rm -f /usr/local/bin/sp-internet-control
 rm -f /etc/sudoers.d/sleepypod-update \
       /etc/sudoers.d/sleepypod-reboot
 
+# Hand NTP back to the stock server list (scripts/lib/timesync-helpers).
+rm -f /etc/systemd/timesyncd.conf.d/sleepypod.conf
+systemctl try-restart systemd-timesyncd.service 2>/dev/null || true
+
 # Remove Python modules
 if [ -d "$MODULES_DIR" ]; then
   echo "Removing Python modules..."
