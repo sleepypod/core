@@ -735,6 +735,11 @@ if [ -f "$INSTALL_DIR/scripts/lib/journald-helpers" ]; then
   install_journald_config
 fi
 
+if [ -f "$INSTALL_DIR/scripts/lib/timesync-helpers" ]; then
+  source "$INSTALL_DIR/scripts/lib/timesync-helpers"
+  install_timesyncd_config
+fi
+
 # dnsmasq NXDOMAIN blackhole again from the new code, after every download, so
 # its config is applied (a no-op when unchanged); block_stock_telemetry already
 # turned it on before WAN opened. A DNS problem must never abort the update.

@@ -334,7 +334,8 @@ After installation, sleepypod provides:
 scripts/
 ├── install                  # Core orchestrator
 ├── lib/
-│   └── iptables-helpers     # Shared WAN/iptables functions (sourced by sp-update)
+│   ├── iptables-helpers     # Shared WAN/iptables functions (sourced by sp-update)
+│   └── timesync-helpers     # Pins NTP to IPs so the clock syncs with internet access off
 ├── pod/
 │   └── detect               # Socket discovery: DAC_SOCK_PATH, DAC_SOCK_SOURCE
 ├── bin/                     # CLI tools — copied to /usr/local/bin/ during install
