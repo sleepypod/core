@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppearanceSettings, TimeFormatControl } from '../AppearanceSettings'
 import { PrefsProvider, PREFS_STORAGE_KEYS } from '@/src/providers/PrefsProvider'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C' }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value }) }))
 
 const defaultVariables = { temperatureUnit: 'C', timeFormat: '24h' }
 const mock = vi.hoisted(() => ({ mutate: vi.fn(), invalidate: vi.fn(), pending: false, error: null as null | Error, success: () => {}, variables: undefined as Record<string, string> | undefined }))
@@ -90,4 +92,18 @@ it('turns the stage camera return off and on again', () => {
   expect(screen.getByLabelText('Return the camera after a pause').getAttribute('aria-checked')).toBe('false')
   fireEvent.click(screen.getByLabelText('Return the camera after a pause'))
   expect(screen.getByLabelText('Return the camera after a pause').getAttribute('aria-checked')).toBe('true')
+})
+
+it('draws the control previews and the offset hint in Celsius when the pod is set to °C', () => {
+  tempUnit.value = 'C'
+  try {
+    const { container } = render(<PrefsProvider><AppearanceSettings temperatureUnit="C" /></PrefsProvider>)
+    expect(screen.getByText(/whole degrees from 27°C/)).toBeTruthy()
+    expect(container.textContent).toContain('bed 27°C')
+    // The only °F left on the page is the unit picker's own option.
+    expect(container.textContent?.match(/°F/g)).toHaveLength(1)
+  }
+  finally {
+    tempUnit.value = 'F'
+  }
 })

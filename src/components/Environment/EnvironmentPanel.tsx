@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react'
 import { Droplets, Thermometer, ThermometerSun, TrendingDown, TrendingUp, Minus } from 'lucide-react'
 import { trpc } from '@/src/utils/trpc'
 import { useSide } from '@/src/hooks/useSide'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
 import { TimeRangeSelector, getDateRangeFromTimeRange, type TimeRange } from './TimeRangeSelector'
 import { BedTempChart } from './BedTempChart'
 import { HumidityChart } from './HumidityChart'
@@ -29,7 +30,9 @@ function CardSection({ title, icon, children }: { title: string, icon: React.Rea
   )
 }
 
-export function EnvironmentPanel({ unit = 'F', dualSide = false }: EnvironmentPanelProps) {
+export function EnvironmentPanel({ unit: unitProp, dualSide = false }: EnvironmentPanelProps) {
+  const { unit: prefUnit } = useTemperatureUnit()
+  const unit = unitProp ?? prefUnit
   const { side } = useSide()
   const [timeRange, setTimeRange] = useState<TimeRange>('6h')
 

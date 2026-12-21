@@ -4,6 +4,8 @@
  */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C' }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value }) }))
 
 const trpcMock = vi.hoisted(() => {
   const setMutate = vi.fn()
@@ -54,11 +56,12 @@ describe('gesture descriptions', () => {
   })
 
   it('describes the normal and ringing actions independently', () => {
-    expect(idleDescription(gesture({}))).toBe('Temperature +2°')
+    expect(idleDescription(gesture({}))).toBe('Temperature +2°F')
+    expect(idleDescription(gesture({}), 'C')).toBe('Temperature +1.1°C')
     // A temperature tap with no ringing action stops the alarm (the firmware does on any tap).
     expect(ringingDescription(gesture({}))).toBe('Stop alarm')
     expect(ringingDescription(gesture({ alarmBehavior: 'snooze', alarmSnoozeDuration: 420 }))).toBe('Snooze')
-    expect(idleDescription(gesture({ alarmBehavior: 'snooze' }))).toBe('Temperature +2°')
+    expect(idleDescription(gesture({ alarmBehavior: 'snooze' }))).toBe('Temperature +2°F')
   })
 
   it('describes alarm-type gestures by context', () => {
@@ -105,7 +108,7 @@ describe('TapGestureConfig', () => {
   it('changing the normal action keeps the ringing action', () => {
     trpcMock.state.gestures = { left: [gesture({ alarmBehavior: 'snooze', alarmSnoozeDuration: 420 })], right: [] }
     render(<TapGestureConfig filterSide="left" />)
-    fireEvent.click(screen.getByLabelText('Double tap: Temperature +2°'))
+    fireEvent.click(screen.getByLabelText('Double tap: Temperature +2°F'))
     fireEvent.click(screen.getByText('Power on / off'))
     fireEvent.click(screen.getByText('Save'))
     expect(trpcMock.setMutate).toHaveBeenCalledWith({
@@ -157,7 +160,7 @@ describe('TapGestureConfig', () => {
   it('removes an existing gesture', () => {
     trpcMock.state.gestures = { left: [gesture({})], right: [] }
     render(<TapGestureConfig filterSide="left" />)
-    fireEvent.click(screen.getByLabelText('Double tap: Temperature +2°'))
+    fireEvent.click(screen.getByLabelText('Double tap: Temperature +2°F'))
     fireEvent.click(screen.getByText('Remove'))
     expect(trpcMock.deleteMutate).toHaveBeenCalledWith({ side: 'left', tapType: 'doubleTap' })
   })

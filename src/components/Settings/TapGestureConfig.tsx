@@ -4,6 +4,8 @@ import { useState, useCallback } from 'react'
 import { Hand, Trash2 } from 'lucide-react'
 import { trpc } from '@/src/utils/trpc'
 import { useSideNames } from '@/src/hooks/useSideNames'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
+import type { TempUnit } from '@/src/lib/tempUtils'
 import { Button, Card, CardHeader, InlineError, Modal, SegmentedControl, SettingRow, Skeleton, Stepper, ValueChip } from '@/src/components/ds'
 import { cn } from '@/lib/utils'
 import { SectionColumns, SideTabs } from './SettingsLayout'
@@ -30,15 +32,21 @@ const TAP_TYPES: { key: TapType, label: string, taps: number }[] = [
   { key: 'quadTap', label: 'Quad tap', taps: 4 },
 ]
 
-function temperatureLabel(g: GestureRecord): string {
+/** A whole-°F gesture step in the user's unit: "2°F", or "1.1°C" (stored steps stay whole °F). */
+export function formatAmount(amountF: number | null, unit: TempUnit = 'F'): string {
+  const v = amountF ?? 0
+  return unit === 'C' ? `${Math.round((v * 5 / 9) * 10) / 10}°C` : `${v}°F`
+}
+
+function temperatureLabel(g: GestureRecord, unit: TempUnit): string {
   const dir = g.temperatureChange === 'increment' ? '+' : '−'
-  return `Temperature ${dir}${g.temperatureAmount}°`
+  return `Temperature ${dir}${formatAmount(g.temperatureAmount, unit)}`
 }
 
 /** What the gesture does when no alarm is ringing. */
-export function idleDescription(g: GestureRecord | undefined): string {
+export function idleDescription(g: GestureRecord | undefined, unit: TempUnit = 'F'): string {
   if (!g) return 'Not set'
-  if (g.actionType === 'temperature') return temperatureLabel(g)
+  if (g.actionType === 'temperature') return temperatureLabel(g, unit)
   return g.alarmInactiveBehavior === 'power' ? 'Power on / off' : 'Nothing'
 }
 
@@ -107,6 +115,7 @@ export function TapGestureConfig({ filterSide = 'left', onSideChange }: {
   onSideChange?: (side: Side) => void
 } = {}) {
   const { sideName } = useSideNames()
+  const { unit } = useTemperatureUnit()
   const utils = trpc.useUtils()
   const settingsQuery = trpc.settings.getAll.useQuery({})
   const setGesture = trpc.settings.setGesture.useMutation({
@@ -216,7 +225,7 @@ export function TapGestureConfig({ filterSide = 'left', onSideChange }: {
           <Card>
             {tabs('Tap gestures')}
             <CardHeader title="Tap gestures" subtitle="Tap the top of the cover on your side" />
-            {rows(idleDescription, false)}
+            {rows(g => idleDescription(g, unit), false)}
           </Card>
         )}
         right={(
@@ -278,6 +287,7 @@ function GestureEditPanel({
   state: EditState
   onChange: (s: EditState) => void
 }) {
+  const { unit } = useTemperatureUnit()
   return (
     <div className="flex flex-col gap-3">
       <span className="text-xs text-fg-2">Normally</span>
@@ -304,6 +314,7 @@ function GestureEditPanel({
               value={state.temperatureAmount}
               min={1}
               max={10}
+              format={v => formatAmount(v, unit)}
               onChange={temperatureAmount => onChange({ ...state, temperatureAmount })}
             />
           </SettingRow>

@@ -32,11 +32,15 @@ export function stepTargetF(currentF: number, delta: number, unit: TempUnit): nu
   return Math.round(Math.max(TEMP.MIN_F, Math.min(TEMP.MAX_F, converted)))
 }
 
-/** Offset from the 80°F base in the display unit, with a true minus sign ("−4", "+2", "0"). */
+/**
+ * Offset from the 80°F base in the display unit, with a true minus sign ("−4", "+2", "0").
+ * Both sides round to whole display degrees first, so the offset always equals the
+ * difference of the degrees shown (24°C vs the 27°C neutral reads −3, not −2).
+ */
 export function offsetLabel(targetF: number, unit: TempUnit): string {
-  const t = setpointFToDisplay(targetF, unit) ?? targetF
-  const base = setpointFToDisplay(TEMP.BASE_F, unit) ?? TEMP.BASE_F
-  const offset = Math.round(t - base)
+  const t = Math.round(setpointFToDisplay(targetF, unit) ?? targetF)
+  const base = Math.round(setpointFToDisplay(TEMP.BASE_F, unit) ?? TEMP.BASE_F)
+  const offset = t - base
   if (offset > 0) return `+${offset}`
   if (offset < 0) return `−${Math.abs(offset)}`
   return '0'

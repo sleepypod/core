@@ -357,7 +357,7 @@ function TonightCard({ onJump }: { onJump: (s: DiagSection) => void }) {
         onPointerLeave={() => setHoverT(null)}
       >
         {sides.map(({ side, setPoints, tl, shift, bed }) => {
-          const range = tl.length ? `${Math.min(...tl.map(p => p.temperature))}–${Math.max(...tl.map(p => p.temperature))}°F` : 'no curve'
+          const range = tl.length ? `${fmt(Math.min(...tl.map(p => p.temperature)))}–${fToDisplay(Math.max(...tl.map(p => p.temperature)))}` : 'no curve'
           const powerJobs = tonightJobs.filter(j => (j.type === 'power_on' || j.type === 'power_off') && (j.side === side || j.side === 'both'))
           return [
             <div key={`${side}-label`} className="flex flex-col justify-center border-t border-line py-1.5">

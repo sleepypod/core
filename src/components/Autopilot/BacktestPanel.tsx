@@ -14,6 +14,18 @@ import { cn } from '@/lib/utils'
 import { Icon } from './icons'
 
 import type { BacktestResult } from '@/src/automation/backtest'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
+import type { TempUnit } from '@/src/lib/tempUtils'
+import { aggValueToDisplay, tempDeltaToDisplay, tempToDisplay } from './builderModel'
+
+/** The server's "+2°F · 20m" net effect, re-expressed in the user's unit. */
+export function netEffectInUnit(netEffect: string | null, unit: TempUnit): string | null {
+  if (netEffect == null || unit === 'F') return netEffect
+  const m = /^([+-]?)(\d+(?:\.\d+)?)°F(.*)$/.exec(netEffect)
+  if (!m) return netEffect
+  const v = Math.round(tempDeltaToDisplay(Number(m[2]), unit) * 10) / 10
+  return `${m[1]}${v}°C${m[3]}`
+}
 
 export interface NightOption { sleepRecordId: number, label: string, date: string }
 
@@ -57,8 +69,10 @@ function NightPicker({ nights, nightId, onNight }: { nights: NightOption[], nigh
   )
 }
 
-function Chart({ r }: { r: BacktestResult }) {
+function Chart({ r, unit, agg }: { r: BacktestResult, unit: TempUnit, agg?: string }) {
   const timeFormat = useTimeFormat()
+  // Labels convert to the user's unit; positions stay on the °F data.
+  const primaryLabel = (v: number) => aggValueToDisplay(r.primary?.key ?? '', agg, v, unit)
   const N = r.clockMin.length
   if (N < 2) return <div className="px-2 py-8 text-center text-[12px] text-fg-3">Not enough data in this window to replay.</div>
 
@@ -208,7 +222,7 @@ function Chart({ r }: { r: BacktestResult }) {
         {!policy && r.threshold != null && r.primaryAxis && (
           <>
             <line x1={mL} x2={W - mR} y1={yPrimary(r.threshold)} y2={yPrimary(r.threshold)} stroke="var(--status-danger)" strokeWidth="1.2" strokeDasharray="4 3" opacity="0.6" />
-            <text x={W - mR + 3} y={yPrimary(r.threshold) + 3} className="font-mono" style={{ fontSize: 9, fill: 'var(--status-danger)' }}>{r.threshold}</text>
+            <text x={W - mR + 3} y={yPrimary(r.threshold) + 3} className="font-mono" style={{ fontSize: 9, fill: 'var(--status-danger)' }}>{Math.round(primaryLabel(r.threshold) * 10) / 10}</text>
           </>
         )}
 
@@ -246,17 +260,17 @@ function Chart({ r }: { r: BacktestResult }) {
         {/* axes labels */}
         {!policy && r.primaryAxis && (
           <>
-            <text x={mL - 5} y={yPrimary(r.primaryAxis.max) + 3} textAnchor="end" className="font-mono" style={{ fontSize: 9, fill: 'var(--text-3)' }}>{Math.round(r.primaryAxis.max)}</text>
-            <text x={mL - 5} y={yPrimary(r.primaryAxis.min) - 1} textAnchor="end" className="font-mono" style={{ fontSize: 9, fill: 'var(--text-3)' }}>{Math.round(r.primaryAxis.min)}</text>
+            <text x={mL - 5} y={yPrimary(r.primaryAxis.max) + 3} textAnchor="end" className="font-mono" style={{ fontSize: 9, fill: 'var(--text-3)' }}>{Math.round(primaryLabel(r.primaryAxis.max))}</text>
+            <text x={mL - 5} y={yPrimary(r.primaryAxis.min) - 1} textAnchor="end" className="font-mono" style={{ fontSize: 9, fill: 'var(--text-3)' }}>{Math.round(primaryLabel(r.primaryAxis.min))}</text>
           </>
         )}
         {/* Setpoint axis sits in its own column right of the threshold label so the two never overlap. */}
         <text x={W - 3} y={yTemp(policy ? sharedMax : tempA.max) + 8} textAnchor="end" className="font-mono" style={{ fontSize: 9, fill: 'var(--accent-cool)' }}>
-          {Math.round(policy ? sharedMax : tempA.max)}
+          {Math.round(tempToDisplay(policy ? sharedMax : tempA.max, unit))}
           °
         </text>
         <text x={W - 3} y={yTemp(policy ? sharedMin : tempA.min)} textAnchor="end" className="font-mono" style={{ fontSize: 9, fill: 'var(--accent-cool)' }}>
-          {Math.round(policy ? sharedMin : tempA.min)}
+          {Math.round(tempToDisplay(policy ? sharedMin : tempA.min, unit))}
           °
         </text>
       </svg>
@@ -271,7 +285,7 @@ function isIn(nowMin: number, w: { startMin: number, endMin: number }): boolean 
 }
 
 export function BacktestPanel({
-  result, loading, message, nights, nightId, onNight,
+  result, loading, message, nights, nightId, onNight, agg,
 }: {
   result: BacktestResult | null
   loading: boolean
@@ -279,8 +293,11 @@ export function BacktestPanel({
   nights: NightOption[]
   nightId: number | null
   onNight: (id: number) => void
+  /** The rule's window aggregate, if any: sums and counts don't convert as readings. */
+  agg?: string
 }) {
   const r = result
+  const { unit } = useTemperatureUnit()
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -298,7 +315,7 @@ export function BacktestPanel({
       {!loading && message && <div className="rounded-ctl border border-dashed border-line-2 p-4 text-[13px] text-fg-2">{message}</div>}
       {!loading && !message && r && (
         <>
-          <Chart r={r} />
+          <Chart r={r} unit={unit} agg={agg} />
           <div className="mt-3 flex flex-wrap items-center gap-3 text-[11px] text-fg-2">
             {r.avg && <Legend swatch={r.mode === 'edge' ? 'var(--text-1)' : 'var(--text-2)'}>{r.avg.label}</Legend>}
             {r.primary && <Legend swatch="var(--text-3)">{r.mode === 'policy' ? r.primary.label.toLowerCase() : `raw ${r.primary.label.toLowerCase()}`}</Legend>}
@@ -319,14 +336,14 @@ export function BacktestPanel({
                   <>
                     <Stat label="Mode" value="Continuous" tone="accent" />
                     <Stat label="Clamp hits" value={`${r.summary.clampHits}×`} tone={r.summary.clampHits ? 'red' : 'zinc'} />
-                    <Stat label="Setpoint range" value={r.summary.setpointRange ? `${Math.round(r.summary.setpointRange[0])}–${Math.round(r.summary.setpointRange[1])}°F` : '—'} />
+                    <Stat label="Setpoint range" value={r.summary.setpointRange ? `${Math.round(tempToDisplay(r.summary.setpointRange[0], unit))}–${Math.round(tempToDisplay(r.summary.setpointRange[1], unit))}°${unit}` : '—'} />
                   </>
                 )
               : (
                   <>
                     <Stat label="Would fire" value={`${r.summary.wouldFire}×`} tone="red" />
                     <Stat label="Suppressed (cooldown)" value={`${r.summary.suppressed}×`} />
-                    <Stat label="Net effect" value={r.summary.netEffect ?? '—'} tone="accent" />
+                    <Stat label="Net effect" value={netEffectInUnit(r.summary.netEffect, unit) ?? '—'} tone="accent" />
                   </>
                 )}
           </div>

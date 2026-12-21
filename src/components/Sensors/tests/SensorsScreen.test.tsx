@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { SensorsScreen } from '../SensorsScreen'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C' }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value }) }))
 
 const m = vi.hoisted(() => ({ loading: false, error: false, data: undefined as unknown, summary: undefined as unknown, query: vi.fn() }))
 vi.mock('@/src/utils/trpc', () => ({ trpc: { environment: {

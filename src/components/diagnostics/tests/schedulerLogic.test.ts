@@ -18,6 +18,8 @@ describe('labels', () => {
   it('reads a job as subject → value', () => {
     expect(jobText(occ({ side: 'left', targetTempF: 80 }), sideName)).toEqual({ subject: 'Jon', value: '80°F', tone: 'neutral' })
     expect(jobText(occ({ side: 'right', targetTempF: 72 }), sideName).tone).toBe('cool')
+    expect(jobText(occ({ side: 'left', targetTempF: 80 }), sideName, 'C').value).toBe('27°C')
+    expect(jobText(occ({ side: 'left', type: 'power_on', targetTempF: 72 }), sideName, 'C').value).toBe('on · 22°C')
     expect(jobText(occ({ type: 'power_off', side: 'left' }), sideName).value).toBe('off')
     expect(jobText(occ({ type: 'led_brightness', brightness: 2 }), sideName)).toMatchObject({ subject: 'LED', value: '2%' })
     expect(jobText(occ({ type: 'reboot' }), sideName)).toMatchObject({ subject: 'Reboot', value: '' })

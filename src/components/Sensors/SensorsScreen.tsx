@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { trpc } from '@/src/utils/trpc'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
 import { Card, InlineError, SectionLabel, SegmentedControl, Skeleton } from '@/src/components/ds'
 import { getDateRangeFromTimeRange, type TimeRange } from '@/src/components/Environment/TimeRangeSelector'
 import { BedTempChart } from '@/src/components/Environment/BedTempChart'
@@ -25,6 +26,7 @@ const TREND_RANGES: ReadonlyArray<{ value: TimeRange, label: string }> = [
  */
 export function SensorsScreen({ streamEnabled = true }: { streamEnabled?: boolean }) {
   const [timeRange, setTimeRange] = useState<TimeRange>('6h')
+  const { unit } = useTemperatureUnit()
 
   const dateRange = useMemo(
     () => getDateRangeFromTimeRange(timeRange),
@@ -42,7 +44,7 @@ export function SensorsScreen({ streamEnabled = true }: { streamEnabled?: boolea
       startDate: dateRange.startDate,
       endDate: dateRange.endDate,
       limit,
-      unit: 'F',
+      unit,
     },
     {
       refetchInterval: 60_000,
@@ -54,7 +56,7 @@ export function SensorsScreen({ streamEnabled = true }: { streamEnabled?: boolea
     {
       startDate: dateRange.startDate,
       endDate: dateRange.endDate,
-      unit: 'F',
+      unit,
     },
     { staleTime: 60_000 },
   )
@@ -94,7 +96,7 @@ export function SensorsScreen({ streamEnabled = true }: { streamEnabled?: boolea
             : (
                 <BedTempChart
                   data={bedTempQuery.data ?? []}
-                  unit="F"
+                  unit={unit}
                   showAmbient
                   highlightSide="both"
                 />

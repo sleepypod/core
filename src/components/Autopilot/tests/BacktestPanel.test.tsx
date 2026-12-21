@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
-import { BacktestPanel } from '../BacktestPanel'
+import { afterEach, expect, it, vi } from 'vitest'
+import { BacktestPanel, netEffectInUnit } from '../BacktestPanel'
 import type { BacktestResult } from '@/src/automation/backtest'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C' }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value }) }))
 const mock = vi.hoisted(() => ({ timeFormat: '12h' as '12h' | '24h' }))
 vi.mock('@/src/providers/TimeFormatProvider', () => ({ useTimeFormat: () => mock.timeFormat }))
 const result = {
@@ -40,4 +42,27 @@ it('labels the replay axis in the pod clock format, midnight as 00:00 in 24-hour
   rerender(<BacktestPanel {...props} />)
   for (const label of ['22:00', '23:00', '00:00', '01:00', '02:00', '07:00']) expect(screen.getByText(label)).toBeTruthy()
   mock.timeFormat = '12h'
+})
+
+afterEach(() => {
+  tempUnit.value = 'F'
+})
+it('re-expresses the net effect and setpoint range in Celsius', () => {
+  expect(netEffectInUnit('+9°F · 20m', 'C')).toBe('+5°C · 20m')
+  expect(netEffectInUnit('-4°F', 'F')).toBe('-4°F')
+  expect(netEffectInUnit(null, 'C')).toBeNull()
+  tempUnit.value = 'C'
+  render(<BacktestPanel result={{ ...result, mode: 'policy', setpointRaw: [80, null, 85, 90, 85, 75] }} loading={false} nights={[]} nightId={null} onNight={vi.fn()} />)
+  expect(screen.getByText('18–27°C')).toBeTruthy()
+  expect(screen.queryByText(/°F/)).toBeNull()
+})
+it('labels the threshold in the user unit, and leaves a windowed sum in °F', () => {
+  tempUnit.value = 'C'
+  const r = { ...result, primary: { key: 'ambient.temperature', label: 'Ambient temp', values: [70, null, 72, 77, 75, 71] }, threshold: 77, primaryAxis: { min: 0, max: 100, unit: '°F' } } as BacktestResult
+  const { container, rerender } = render(<BacktestPanel result={r} loading={false} nights={[]} nightId={null} onNight={vi.fn()} />)
+  const texts = () => [...container.querySelectorAll('text')].map(t => t.textContent)
+  expect(texts()).toContain('25')
+  expect(texts()).not.toContain('77')
+  rerender(<BacktestPanel result={r} agg="sum" loading={false} nights={[]} nightId={null} onNight={vi.fn()} />)
+  expect(texts()).toContain('77')
 })
