@@ -47,6 +47,11 @@ export function formatForDisplay(f: number, unit: TempUnit, display: TempDisplay
   return `${Math.round(setpointFToDisplay(f, unit) ?? f)}°${unit}`
 }
 
+/** Small text under the big number: ± from 80°F beside degrees, degrees beside an offset or level. */
+export function formatSecondary(f: number, unit: TempUnit, display: TempDisplay): string {
+  return formatForDisplay(f, unit, display === 'degrees' ? 'offset' : 'degrees')
+}
+
 // ── Night / Dawn ────────────────────────────────────────────────────────────
 
 export type NightPhaseKey = 'night' | 'dawn'

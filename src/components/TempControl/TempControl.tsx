@@ -98,14 +98,10 @@ export function TempControl({
 
   const display = Math.round(setpointFToDisplay(shownF, unit) ?? shownF)
   const bedDisplay = bedF != null && Number.isFinite(bedF) ? Math.round(setpointFToDisplay(bedF, unit) ?? bedF) : null
-  const delta = bedDisplay != null ? display - bedDisplay : null
   const offsetMode = displayMode !== 'degrees'
   const relative = displayMode === 'level' ? formatLevel : formatOffset
-  const sub = offsetMode
-    ? `${display}°${unit} · bed ${bedDisplay == null ? '—' : `${bedDisplay}°${unit}`}`
-    : delta == null
-      ? 'bed —'
-      : `${delta > 0 ? '+' : delta < 0 ? '−' : '±'}${Math.abs(delta)} · bed ${bedDisplay}°${unit}`
+  const bed = bedDisplay == null ? '—' : `${bedDisplay}°${unit}`
+  const sub = `${offsetMode ? `${display}°${unit}` : formatOffset(shownF)} · bed ${bed}`
   const status = statusOverride ?? STATUS_WORD[dir]
   // Scale marks read in the same terms as the big number.
   const mark = (f: number) => (offsetMode ? relative(f) : `${Math.round(setpointFToDisplay(f, unit) ?? f)}°`)
