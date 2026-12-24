@@ -277,7 +277,7 @@ describe('TempStage', () => {
 
     m.side = { isLinked: true }
     rerender(<TempStage onExit={() => {}} />)
-    expect(within(screen.getByTestId('stage-panel')).queryByRole('switch')).toBeNull()
+    expect(within(screen.getByTestId('stage-panel')).queryByRole('switch', { name: /Away mode/ })).toBeNull()
   })
 
   it('wires away mode into the flat cards when 3D is unavailable', async () => {

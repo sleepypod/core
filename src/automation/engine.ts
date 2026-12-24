@@ -182,7 +182,7 @@ export class AutomationEngine {
       }
       catch (error) {
         this.publishErrors[side] = error
-        statuses[side] = { source: null, requestId: null, targetTemperature: null, holdUntil: null, blocked: null }
+        statuses[side] = { source: null, requestId: null, targetTemperature: null, holdUntil: null, powerOffAt: null, blocked: null }
         this.deps.log?.(`Temperature controller failed on ${side}: ${String(error)}`)
       }
     }

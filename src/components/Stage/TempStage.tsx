@@ -112,14 +112,15 @@ export function TempStage({ onExit }: { onExit: () => void }) {
   const [zoneMode] = useStageZones()
   const [autoReturn] = useStageAutoReturn()
   const [holdMinutes, setHoldMinutes] = useState(30)
+  const [offWhenHoldEnds, setOffWhenHoldEnds] = useState(false)
   const refetchStatus = () => {
     void refetch()
   }
   // Pump stall, priming and alarm banners; a notice's blocksSides pauses that side's controls.
   const { notices, blocked } = useTempNotices(status, refetchStatus)
   const controls = {
-    left: useSideTemperature('left', status?.leftSide, holdMinutes, refetch, blocked.left),
-    right: useSideTemperature('right', status?.rightSide, holdMinutes, refetch, blocked.right),
+    left: useSideTemperature('left', status?.leftSide, holdMinutes, refetch, blocked.left, offWhenHoldEnds),
+    right: useSideTemperature('right', status?.rightSide, holdMinutes, refetch, blocked.right, offWhenHoldEnds),
   }
   const surface = useBedSurface()
   const now = useNow()
@@ -441,6 +442,8 @@ export function TempStage({ onExit }: { onExit: () => void }) {
                   powerDisabled={c.powerPending || blocked[side]}
                   holdMinutes={holdMinutes}
                   onHoldChange={setHoldMinutes}
+                  offWhenHoldEnds={offWhenHoldEnds}
+                  onOffWhenHoldEndsChange={setOffWhenHoldEnds}
                   onPreview={f => handlePreview(side, f)}
                   onCommit={f => handleCommit(side, f)}
                   onStep={delta => handleStep(side, delta)}
@@ -485,6 +488,8 @@ export function TempStage({ onExit }: { onExit: () => void }) {
         onStep={delta => handleStep(panelSide, delta)}
         holdMinutes={holdMinutes}
         onHoldChange={setHoldMinutes}
+        offWhenHoldEnds={offWhenHoldEnds}
+        onOffWhenHoldEndsChange={setOffWhenHoldEnds}
         stepper={{ tab: stepperTab[panelSide], onTabChange: tab => handleTabChange(panelSide, tab), schedule: nightPhases[panelSide], onStepPhase: (phase, delta) => handleStepPhase(panelSide, phase, delta), now }}
       />
 

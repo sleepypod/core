@@ -17,6 +17,8 @@ interface SideState {
   fromF: number
   setAt: number
   holdUntil: number | null
+  /** Hardware cutoff from an explicit `duration`; the side powers off once it passes. */
+  powerOffAt: number | null
   source: ControlStatus['source']
   alarmVibrating: boolean
   snoozeUntil: number | null
@@ -25,8 +27,8 @@ interface SideState {
 const now = () => Date.now()
 
 const sides: Record<Side, SideState> = {
-  left: { powered: true, targetF: 68, fromF: 74, setAt: now() - 20 * MINUTE, holdUntil: null, source: 'schedule', alarmVibrating: false, snoozeUntil: null },
-  right: { powered: true, targetF: 78, fromF: 72, setAt: now() - 12 * MINUTE, holdUntil: null, source: 'schedule', alarmVibrating: false, snoozeUntil: null },
+  left: { powered: true, targetF: 68, fromF: 74, setAt: now() - 20 * MINUTE, holdUntil: null, powerOffAt: null, source: 'schedule', alarmVibrating: false, snoozeUntil: null },
+  right: { powered: true, targetF: 78, fromF: 72, setAt: now() - 12 * MINUTE, holdUntil: null, powerOffAt: null, source: 'schedule', alarmVibrating: false, snoozeUntil: null },
 }
 
 let isPriming = false
@@ -41,7 +43,20 @@ function currentF(s: SideState): number {
 
 const toLevel = (f: number) => Math.max(-100, Math.min(100, Math.round(((f - NEUTRAL_F) / RANGE_F) * 100)))
 
-function setTarget(side: Side, targetF: number, source: ControlStatus['source'], holdUntil: number | null) {
+function powerOff(s: SideState) {
+  s.powered = false
+  s.holdUntil = null
+  s.powerOffAt = null
+}
+
+/** Apply a hardware cutoff that passed since the last read. */
+function settle(side: Side): SideState {
+  const s = sides[side]
+  if (s.powerOffAt !== null && s.powerOffAt <= now()) powerOff(s)
+  return s
+}
+
+function setTarget(side: Side, targetF: number, source: ControlStatus['source'], holdUntil: number | null, powerOffAt: number | null = null) {
   const s = sides[side]
   s.fromF = s.powered ? currentF(s) : NEUTRAL_F
   s.setAt = now()
@@ -49,21 +64,23 @@ function setTarget(side: Side, targetF: number, source: ControlStatus['source'],
   s.powered = true
   s.source = source
   s.holdUntil = holdUntil
+  s.powerOffAt = powerOffAt
 }
 
 function controlStatus(side: Side): ControlStatus {
-  const s = sides[side]
+  const s = settle(side)
   return {
     source: s.powered ? s.source : null,
     requestId: null,
     targetTemperature: s.powered ? s.targetF : null,
     holdUntil: s.holdUntil,
+    powerOffAt: s.powered ? s.powerOffAt : null,
     blocked: s.powered ? null : 'off',
   }
 }
 
 function sideStatus(side: Side, unit: 'F' | 'C') {
-  const s = sides[side]
+  const s = settle(side)
   const conv = (f: number) => (unit === 'C' ? toCelsius(f) : f)
   const cur = s.powered ? currentF(s) : null
   return {
@@ -116,8 +133,14 @@ export const device: DemoHandlers<'device'> = {
   getTemperatureControl: input => controlStatus(input.side),
 
   setTemperature: (input) => {
+    // Like the pod: duration 0 is a shutdown, any other duration is a cutoff.
+    if (input.duration === 0) {
+      powerOff(sides[input.side])
+      return { success: true }
+    }
     const holdUntil = input.holdMinutes === undefined ? null : now() + input.holdMinutes * MINUTE
-    setTarget(input.side, input.temperature, 'manual', holdUntil)
+    const powerOffAt = input.duration === undefined ? null : now() + input.duration * 1000
+    setTarget(input.side, input.temperature, 'manual', holdUntil, powerOffAt)
     return { success: true }
   },
 
@@ -133,8 +156,7 @@ export const device: DemoHandlers<'device'> = {
       setTarget(input.side, input.temperature ?? s.targetF, 'manual', null)
     }
     else {
-      s.powered = false
-      s.holdUntil = null
+      powerOff(s)
     }
     return { success: true }
   },
