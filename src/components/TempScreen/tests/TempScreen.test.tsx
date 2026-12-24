@@ -512,6 +512,17 @@ describe('TempScreen', () => {
       expect(m.setTemp).toHaveBeenCalledExactlyOnceWith({ side: 'left', temperature: 80 }, expect.anything())
     })
 
+    it('shows the second reading for the selected tab, and none when off', () => {
+      m.status = { ...(m.status as object), rightSide: sideStatus(82, 0) }
+      m.settings = { device: { temperatureUnit: 'F' }, sides: { left: { awayMode: false }, right: { awayMode: false } } }
+      const screen = render(<TempScreen />)
+      const left = card(screen, 'Jon (left)')
+      expect(left.getByTestId('stepper-secondary').textContent).toBe('−4')
+      fireEvent.click(left.getByRole('tab', { name: /Night/ }))
+      expect(left.getByTestId('stepper-secondary').textContent).toBe('−6')
+      expect(card(screen, 'Heidi (right)').queryByTestId('stepper-secondary')).toBeNull()
+    })
+
     it('keeps the tab per side unless linked', () => {
       const screen = render(<TempScreen />)
       fireEvent.click(card(screen, 'Jon (left)').getByRole('tab', { name: /Night/ }))

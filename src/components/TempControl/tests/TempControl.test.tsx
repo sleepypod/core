@@ -18,10 +18,13 @@ describe('formatOffset', () => {
 })
 
 describe('TempControl display', () => {
-  it('shows degrees with the change from the bed by default', () => {
-    render(<TempControl targetF={76} bedF={80} />)
+  it.each([
+    [75, '−4 · bed 75°F'],
+    [null, '−4 · bed —'],
+  ])('shows degrees with the offset from 80°F, not from the bed (%s)', (bedF, sub) => {
+    render(<TempControl targetF={76} bedF={bedF} />)
     expect(screen.getByTestId('temp-numeral').textContent).toBe('76°')
-    expect(screen.getByText('−4 · bed 80°F')).toBeTruthy()
+    expect(screen.getByText(sub)).toBeTruthy()
   })
 
   it('shows the offset from 80°F with degrees underneath in offset mode', () => {
