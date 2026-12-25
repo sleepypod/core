@@ -79,6 +79,15 @@ const { sqlite } = dbModule as typeof dbModule & { sqlite: BetterSqlite3.Databas
 
 const POLL_MS = 30_000
 
+/** Existing timeout tests start after a person has occupied and left the bed. */
+function startAfterBedExit(): void {
+  const afterExit = mockOccupancy
+  mockOccupancy = { left: occ(true, true), right: occ(true, true) }
+  startAutoOffWatcher()
+  mockOccupancy = afterExit
+  restartAutoOffTimers()
+}
+
 function resetSchema(): void {
   resetControlDatabase(sqlite)
   sqlite.exec(`INSERT INTO device_settings (id) VALUES (1);
@@ -148,21 +157,21 @@ afterEach(async () => {
 
 describe('autoOffWatcher — live presence', () => {
   it('powers off a side that is reliably empty past the timeout', async () => {
-    startAutoOffWatcher() // poll@0 stamps emptySince
+    startAfterBedExit() // poll@0 stamps emptySince
     expect(setPower).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(31 * 60_000)
     expect(setPower).toHaveBeenCalledWith('left', false)
   })
 
   it('does NOT power off before the timeout elapses', async () => {
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(20 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
 
   it('powers off at the exact configured timeout boundary', async () => {
     setSideSettings('left', { autoOffMinutes: 1 })
-    startAutoOffWatcher()
+    startAfterBedExit()
 
     await vi.advanceTimersByTimeAsync(60_000)
 
@@ -172,7 +181,7 @@ describe('autoOffWatcher — live presence', () => {
   it('logs and publishes the exact successful power-off effects', async () => {
     setSideSettings('left', { autoOffMinutes: 1 })
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    startAutoOffWatcher()
+    startAfterBedExit()
 
     await vi.advanceTimersByTimeAsync(60_000)
 
@@ -192,7 +201,7 @@ describe('autoOffWatcher — live presence', () => {
     setPower.mockImplementationOnce(async () => {
       ;(sqlite as any).exec('DROP TABLE device_state')
     })
-    startAutoOffWatcher()
+    startAfterBedExit()
 
     await vi.advanceTimersByTimeAsync(60_000)
 
@@ -204,7 +213,7 @@ describe('autoOffWatcher — live presence', () => {
     setSideSettings('left', { autoOffMinutes: 1 })
     connect.mockRejectedValueOnce(new Error('offline'))
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    startAutoOffWatcher()
+    startAfterBedExit()
 
     await vi.advanceTimersByTimeAsync(60_000)
 
@@ -217,7 +226,7 @@ describe('autoOffWatcher — live presence', () => {
     setSideSettings('left', { autoOffMinutes: 45 })
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
 
-    startAutoOffWatcher()
+    startAfterBedExit()
 
     expect(log).toHaveBeenCalledWith('[auto-off] left: bed empty, auto-off in 45min if still empty')
   })
@@ -225,7 +234,7 @@ describe('autoOffWatcher — live presence', () => {
   it('logs the elapsed empty seconds when the timeout fires', async () => {
     setSideSettings('left', { autoOffMinutes: 1 })
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    startAutoOffWatcher()
+    startAfterBedExit()
 
     await vi.advanceTimersByTimeAsync(60_000)
 
@@ -236,13 +245,13 @@ describe('autoOffWatcher — live presence', () => {
 
   it('does NOT power off while the bed is occupied, however long', async () => {
     mockOccupancy.left = occ(true, true)
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(90 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
 
   it('resets the countdown when the occupant returns mid-timeout', async () => {
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(20 * 60_000) // empty 20min
     mockOccupancy.left = occ(true, true) // back in bed
     await vi.advanceTimersByTimeAsync(POLL_MS) // poll observes occupied → reset
@@ -255,14 +264,14 @@ describe('autoOffWatcher — live presence', () => {
 describe('autoOffWatcher — light loads (pets) read as empty', () => {
   it('powers off when only a light load remains in a sensable bed', async () => {
     mockOccupancy.left = occ(true, true, 'light')
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(31 * 60_000)
     expect(setPower).toHaveBeenCalledWith('left', false)
   })
 
   it('keeps counting down when a person leaves and a pet takes their place', async () => {
     mockOccupancy.left = occ(true, true)
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     mockOccupancy.left = occ(true, true, 'light')
     await vi.advanceTimersByTimeAsync(31 * 60_000)
@@ -271,7 +280,7 @@ describe('autoOffWatcher — light loads (pets) read as empty', () => {
 
   it('still treats movement-only occupancy as occupied when the level signal is unsensable', async () => {
     mockOccupancy.left = occ(true, false)
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(120 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
@@ -280,21 +289,21 @@ describe('autoOffWatcher — light loads (pets) read as empty', () => {
 describe('autoOffWatcher — fail-safe on unsensable presence', () => {
   it('does NOT power off when presence sensing is unavailable', async () => {
     mockOccupancy.left = occ(false, false) // empty-looking but unsensable
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(120 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
 
   it('regression (sleepypod-core-64): never reaps a just-powered side without calibration', async () => {
     mockOccupancy.left = occ(false, false)
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(35 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
 
   it('treats a thrown occupancy read as unsensable', async () => {
     occupancyFailure = new Error('sensor unavailable')
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
@@ -303,28 +312,28 @@ describe('autoOffWatcher — fail-safe on unsensable presence', () => {
 describe('autoOffWatcher — exemptions', () => {
   it('skips a side that is already off', async () => {
     ;(sqlite as any).prepare('UPDATE device_state SET is_powered=0, powered_on_at=NULL WHERE side=?').run('left')
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
 
   it('skips alwaysOn sides', async () => {
     setSideSettings('left', { alwaysOn: 1 })
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
 
   it('skips sides with an active run-once session', async () => {
     insertActiveRunOnce('left')
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
 
   it('does not run the per-side timer when autoOffEnabled is false', async () => {
     setSideSettings('left', { autoOffEnabled: 0 })
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
@@ -333,28 +342,28 @@ describe('autoOffWatcher — exemptions', () => {
 describe('autoOffWatcher — unreadable state falls back to standing down', () => {
   it('treats a side with no device_state row as unpowered', async () => {
     ;(sqlite as any).prepare('DELETE FROM device_state WHERE side=?').run('left')
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
 
   it('treats an unreadable device_state table as unpowered', async () => {
     ;(sqlite as any).exec('DROP TABLE device_state')
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
 
   it('does not exempt a side when the run-once table is unreadable', async () => {
     ;(sqlite as any).exec('DROP TABLE run_once_sessions')
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(31 * 60_000)
     expect(setPower).toHaveBeenCalledWith('left', false)
   })
 
   it('leaves auto-off disabled for a side with no settings row', async () => {
     ;(sqlite as any).exec('DELETE FROM side_settings')
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60 * 60_000)
     expect(setPower).not.toHaveBeenCalled()
   })
@@ -364,7 +373,7 @@ describe('autoOffWatcher — unreadable state falls back to standing down', () =
     setGlobalCap(1)
     setSideOn('left', Date.now() - 2 * 3600_000)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await stopAutoOffWatcher()
 
     expect(setPower).toHaveBeenCalledWith('left', false)
@@ -388,7 +397,7 @@ describe('autoOffWatcher — per-side config lookup', () => {
   it('reads left config from the left row even when right is stored first', async () => {
     seedSideSettings('right', 'left')
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(31 * 60_000)
 
     expect(setPower).toHaveBeenCalledWith('left', false)
@@ -398,7 +407,7 @@ describe('autoOffWatcher — per-side config lookup', () => {
     seedSideSettings('left', 'right')
     setSideOn('right', Date.now())
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(31 * 60_000)
 
     expect(setPower).toHaveBeenCalledWith('right', false)
@@ -411,7 +420,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     setGlobalCap(8)
     mockOccupancy.left = occ(false, false)
     setSideOn('left', Date.now() - 9 * 3600_000) // 9h ago, past 8h cap
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(POLL_MS)
     expect(setPower).toHaveBeenCalledWith('left', false)
   })
@@ -420,7 +429,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     setGlobalCap(8)
     mockOccupancy.left = occ(true, true) // occupied → per-side path won't fire
     setSideOn('left', Date.now() - 2 * 3600_000) // 2h ago
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(POLL_MS)
     expect(setPower).not.toHaveBeenCalled()
   })
@@ -430,7 +439,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     mockOccupancy.left = occ(true, true)
     setSideOn('left', Date.now() - 8 * 3600_000)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(setPower).not.toHaveBeenCalled()
@@ -442,7 +451,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     setSideOn('left', Date.now() - 8 * 3600_000 - 1_000)
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await stopAutoOffWatcher()
 
     expect(setPower).toHaveBeenCalledWith('left', false)
@@ -456,7 +465,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     mockOccupancy.left = occ(true, true)
     setSideOn('left', Date.now() - 48 * 3600_000)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(setPower).not.toHaveBeenCalled()
@@ -467,7 +476,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     mockOccupancy.left = occ(true, true)
     setSideOn('left', Date.now() - 48 * 3600_000)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(setPower).not.toHaveBeenCalled()
@@ -478,7 +487,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     mockOccupancy.left = occ(true, true)
     setSideOn('left', Date.now() - 48 * 3600_000)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(setPower).not.toHaveBeenCalled()
@@ -489,7 +498,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     mockOccupancy.left = occ(true, true)
     setSideOn('left', Date.now() - 7 * 86_400_000)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await stopAutoOffWatcher()
 
     expect(setPower).toHaveBeenCalledWith('left', false)
@@ -500,7 +509,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     mockOccupancy.left = occ(true, true)
     setSideOn('left', Date.now() - 7 * 86_400_000 - 1_000)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(0)
 
     expect(setPower).not.toHaveBeenCalled()
@@ -510,7 +519,7 @@ describe('autoOffWatcher — global wall-clock cap', () => {
     setGlobalCap(8)
     mockOccupancy.left = occ(true, true)
     setSideOn('left', Date.now() + 3600_000) // 1h in the future
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(POLL_MS)
     expect(setPower).not.toHaveBeenCalled()
   })
@@ -532,7 +541,7 @@ describe('autoOffWatcher — power-off queued behind the side lock', () => {
     const lock = holdSideLock('left')
     await vi.advanceTimersByTimeAsync(0)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(5 * POLL_MS)
     expect(setPower).not.toHaveBeenCalled()
 
@@ -550,7 +559,7 @@ describe('autoOffWatcher — power-off queued behind the side lock', () => {
     const lock = holdSideLock('left')
     await vi.advanceTimersByTimeAsync(0)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60_000)
     mockOccupancy.left = occ(true, true)
 
@@ -571,7 +580,7 @@ describe('autoOffWatcher — power-off queued behind the side lock', () => {
     const lock = holdSideLock('left')
     await vi.advanceTimersByTimeAsync(0)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60_000)
     ;(sqlite as any).prepare('UPDATE device_state SET is_powered=0 WHERE side=?').run('left')
 
@@ -589,7 +598,7 @@ describe('autoOffWatcher — power-off queued behind the side lock', () => {
     const lock = holdSideLock('left')
     await vi.advanceTimersByTimeAsync(0)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(0)
     setGlobalCap(null)
 
@@ -605,7 +614,7 @@ describe('autoOffWatcher — power-off queued behind the side lock', () => {
     const lock = holdSideLock('left')
     await vi.advanceTimersByTimeAsync(0)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60_000)
     setSideSettings('left', { autoOffMinutes: 30 })
 
@@ -621,7 +630,7 @@ describe('autoOffWatcher — power-off queued behind the side lock', () => {
     const lock = holdSideLock('left')
     await vi.advanceTimersByTimeAsync(0)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60_000)
     cancelAutoOffTimer('left')
 
@@ -637,7 +646,7 @@ describe('autoOffWatcher — power-off queued behind the side lock', () => {
     const lock = holdSideLock('left')
     await vi.advanceTimersByTimeAsync(0)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60_000)
     mockOccupancy.left = occ(true, true)
     lock.release()
@@ -658,7 +667,7 @@ describe('autoOffWatcher — power-off queued behind the side lock', () => {
     const lock = holdSideLock('left')
     await vi.advanceTimersByTimeAsync(0)
 
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(0)
     mockOccupancy.left = occ(true, true)
 
@@ -674,8 +683,8 @@ describe('autoOffWatcher — lifecycle', () => {
   it('startAutoOffWatcher is idempotent', async () => {
     const interval = vi.spyOn(globalThis, 'setInterval')
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    startAutoOffWatcher()
-    startAutoOffWatcher() // no-op
+    startAfterBedExit()
+    startAfterBedExit() // no-op
     expect(interval).toHaveBeenCalledOnce()
     expect(log.mock.calls.filter(call => call[0] === '[auto-off] Watcher started (poll every 30s)')).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(31 * 60_000)
@@ -696,7 +705,7 @@ describe('autoOffWatcher — lifecycle', () => {
   })
 
   it('restartAutoOffTimers resets the countdown so it starts fresh', async () => {
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(20 * 60_000) // empty 20min
     restartAutoOffTimers() // resets emptySince
     await vi.advanceTimersByTimeAsync(20 * 60_000) // only 20min since reset
@@ -710,7 +719,7 @@ describe('autoOffWatcher — lifecycle', () => {
       release = resolve
     }))
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60_000)
 
     let stopped = false
@@ -730,7 +739,7 @@ describe('autoOffWatcher — lifecycle', () => {
 
   it('does not announce a wait once a power-off has settled', async () => {
     setSideSettings('left', { autoOffMinutes: 1 })
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(setPower).toHaveBeenCalledWith('left', false)
 
@@ -747,7 +756,7 @@ describe('autoOffWatcher — lifecycle', () => {
       throw new Error('clock failed')
     })
 
-    startAutoOffWatcher()
+    startAfterBedExit()
 
     expect(error).toHaveBeenCalledWith('[auto-off] Error evaluating left:', 'clock failed')
   })
@@ -756,7 +765,7 @@ describe('autoOffWatcher — lifecycle', () => {
 describe('autoOffWatcher — cancelAutoOffTimer', () => {
   it('resets a pending countdown so a later empty period starts fresh', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    startAutoOffWatcher()
+    startAfterBedExit()
     await vi.advanceTimersByTimeAsync(20 * 60_000)
     cancelAutoOffTimer('left') // scheduled power-on aborts the countdown
     expect(log).toHaveBeenCalledWith('[auto-off] left: countdown cancelled (scheduled power-on)')
@@ -768,5 +777,104 @@ describe('autoOffWatcher — cancelAutoOffTimer', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     expect(() => cancelAutoOffTimer('right')).not.toThrow()
     expect(log).not.toHaveBeenCalled()
+  })
+})
+
+describe('autoOffWatcher — preheating waits for a per-side occupant', () => {
+  it('keeps an empty preheating side on past its timeout, then shuts down after entry and exit', async () => {
+    setSideSettings('left', { autoOffMinutes: 10 })
+    startAutoOffWatcher()
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+
+    mockOccupancy.left = occ(true, true)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    mockOccupancy.left = occ(false, true)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    await vi.advanceTimersByTimeAsync(10 * 60_000 - 1)
+    expect(setPower).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(setPower).toHaveBeenCalledWith('left', false)
+  })
+
+  it('does not arm the other side when only one person enters and leaves', async () => {
+    setSideOn('right', Date.now())
+    mockOccupancy.left = occ(true, true)
+    startAutoOffWatcher()
+    mockOccupancy.left = occ(false, true)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(setPower.mock.calls).toEqual([['left', false]])
+  })
+
+  it('does not arm auto-off for a pet alone', async () => {
+    mockOccupancy.left = occ(true, true, 'light')
+    startAutoOffWatcher()
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    mockOccupancy.left = occ(false, true)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+  })
+
+  it('forgets previous occupancy after a power cycle between polls', async () => {
+    startAfterBedExit()
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    setSideOn('left', Date.now()) // off/on between polls changes powered_on_at
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+  })
+
+  it('forgets previous occupancy when a scheduled power-on cancels the timer', async () => {
+    startAfterBedExit()
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    cancelAutoOffTimer('left')
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+  })
+
+  it('rejects a stale timeout queued before a new powered session', async () => {
+    setSideSettings('left', { autoOffMinutes: 1 })
+    startAfterBedExit()
+    let release: () => void = () => {}
+    const held = withSideLock('left', () => new Promise<void>((resolve) => {
+      release = resolve
+    }))
+    await vi.advanceTimersByTimeAsync(60_000)
+    setSideOn('left', Date.now())
+    release()
+    await held
+    await vi.advanceTimersByTimeAsync(0)
+    expect(setPower).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+  })
+
+  it('stands down after a watcher restart until someone is observed again', async () => {
+    startAfterBedExit()
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    await stopAutoOffWatcher()
+    startAutoOffWatcher()
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+  })
+
+  it('still enforces the global cap before anyone enters', async () => {
+    setGlobalCap(1)
+    startAutoOffWatcher()
+    await vi.advanceTimersByTimeAsync(61 * 60_000)
+    expect(setPower).toHaveBeenCalledWith('left', false)
+  })
+
+  it('requires a new full empty interval after sensing becomes available again', async () => {
+    setSideSettings('left', { autoOffMinutes: 10 })
+    startAfterBedExit()
+    await vi.advanceTimersByTimeAsync(9 * 60_000)
+    mockOccupancy.left = occ(false, false)
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    mockOccupancy.left = occ(false, true)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    await vi.advanceTimersByTimeAsync(10 * 60_000 - 1)
+    expect(setPower).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(setPower).toHaveBeenCalledWith('left', false)
   })
 })

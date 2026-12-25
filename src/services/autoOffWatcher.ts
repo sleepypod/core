@@ -1,7 +1,7 @@
 /**
  * Auto-Off Watcher Service
  *
- * Powers a side off after it has been empty for `autoOffMinutes`, using the
+ * Powers a side off after an observed occupant leaves for `autoOffMinutes`, using the
  * LIVE occupancy sensor (`src/lib/occupancy.ts`) — the same signal HomeKit and
  * the web PresenceCard use — rather than the `sleep_records` table.
  *
@@ -42,7 +42,29 @@ type Side = (typeof SIDES)[number]
  * side is occupied, off, exempt, or presence can't be sensed. The countdown to
  * power-off is `now - emptySince >= autoOffMinutes`.
  */
-const emptySince: Record<Side, number | null> = { left: null, right: null }
+// Shared across module instances: schedule cancellation and the watcher must
+// agree about whether this powered session has actually had an occupant.
+// This evidence is intentionally not persisted: after an app restart, wait
+// for live occupancy again rather than risk shutting down an empty preheat.
+const shared = globalThis as typeof globalThis & {
+  __autoOffPresence?: {
+    emptySince: Record<Side, number | null>
+    occupiedSincePowerOn: Record<Side, boolean>
+    sessionStartedAt: Record<Side, number | null>
+  }
+}
+const presenceSession = shared.__autoOffPresence ??= {
+  emptySince: { left: null, right: null },
+  occupiedSincePowerOn: { left: false, right: false },
+  sessionStartedAt: { left: null, right: null },
+}
+const { emptySince, occupiedSincePowerOn, sessionStartedAt } = presenceSession
+
+function resetPresenceSession(side: Side): void {
+  clearEmptySince(side)
+  occupiedSincePowerOn[side] = false
+  sessionStartedAt[side] = null
+}
 
 let pollHandle: ReturnType<typeof setInterval> | null = null
 
@@ -208,7 +230,9 @@ function isGlobalCapExceeded(side: Side, globalMaxOnHours: number | null): boole
 /** Whether a reliably-empty side has been empty for its full timeout. */
 function isEmptyTimeoutElapsed(side: Side, minutes: number): boolean {
   const since = emptySince[side]
-  return since != null && Date.now() - since >= minutes * 60_000
+  return occupiedSincePowerOn[side]
+    && sessionStartedAt[side] === getPoweredOnAtMs(side)
+    && since != null && Date.now() - since >= minutes * 60_000
 }
 
 /**
@@ -278,8 +302,16 @@ function evaluateSide(
 
   // Side already off — nothing to evaluate for either cap
   if (!isSidePowered(side)) {
-    clearEmptySince(side)
+    resetPresenceSession(side)
     return
+  }
+
+  // Catch off/on cycles between polls too. A new session must observe its
+  // own occupant before an empty bed can trigger presence-based shutdown.
+  const startedAt = getPoweredOnAtMs(side)
+  if (sessionStartedAt[side] !== startedAt) {
+    resetPresenceSession(side)
+    sessionStartedAt[side] = startedAt
   }
 
   // Run-once and always-on exempt a side from BOTH the per-side timer and
@@ -322,9 +354,13 @@ function evaluateSide(
 
   // Live occupant — reset the countdown.
   if (presence === 'occupied') {
+    occupiedSincePowerOn[side] = true
     clearEmptySince(side)
     return
   }
+
+  // Preheating an empty bed is intentional; wait for its first occupant.
+  if (!occupiedSincePowerOn[side]) return
 
   // presence === 'empty' and reliably sensed. Stamp the first empty observation,
   // then fire once the bed has been continuously empty for the timeout.
@@ -378,8 +414,8 @@ export async function stopAutoOffWatcher(): Promise<void> {
     clearInterval(pollHandle)
     pollHandle = null
   }
-  clearEmptySince('left')
-  clearEmptySince('right')
+  resetPresenceSession('left')
+  resetPresenceSession('right')
 
   // Await any in-flight powerOffSide() calls
   if (pendingPowerOffs.size > 0) {
@@ -406,12 +442,12 @@ export function restartAutoOffTimers(): void {
 
 /**
  * Cancel the auto-off countdown for a specific side without re-evaluating.
- * Called when a scheduled power-on fires — the side is being turned on
- * intentionally, so any pending auto-off countdown should be aborted.
+ * Called when a scheduled power-on fires — begin a new preheating window,
+ * requiring a fresh occupancy observation before absence can power it off.
  */
 export function cancelAutoOffTimer(side: Side): void {
   if (emptySince[side] != null) {
     console.log(`[auto-off] ${side}: countdown cancelled (scheduled power-on)`)
-    clearEmptySince(side)
   }
+  resetPresenceSession(side)
 }
