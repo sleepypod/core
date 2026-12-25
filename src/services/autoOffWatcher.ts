@@ -1,7 +1,7 @@
 /**
  * Auto-Off Watcher Service
  *
- * Powers a side off after it has been empty for `autoOffMinutes`, using the
+ * Powers a side off after an observed occupant leaves for `autoOffMinutes`, using the
  * LIVE occupancy sensor (`src/lib/occupancy.ts`) — the same signal HomeKit and
  * the web PresenceCard use — rather than the `sleep_records` table.
  *
@@ -24,6 +24,7 @@ import { db } from '@/src/db'
 import { deviceSettings, sideSettings, deviceState, runOnceSessions } from '@/src/db/schema'
 import { getTemperatureController } from '@/src/temperature/instance'
 import { getOccupancy } from '@/src/lib/occupancy'
+import { presenceSession, resetPresenceSession } from './autoOffPresence'
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -37,12 +38,7 @@ type Side = (typeof SIDES)[number]
 // Per-side empty-since state
 // ---------------------------------------------------------------------------
 
-/**
- * Unix-ms when a side was first observed empty-while-sensable, or null when the
- * side is occupied, off, exempt, or presence can't be sensed. The countdown to
- * power-off is `now - emptySince >= autoOffMinutes`.
- */
-const emptySince: Record<Side, number | null> = { left: null, right: null }
+const { emptySince, occupiedSincePowerOn, sessionStartedAt, shutdownUnconfirmed } = presenceSession
 
 let pollHandle: ReturnType<typeof setInterval> | null = null
 
@@ -174,7 +170,7 @@ function getPoweredOnAtMs(side: Side): number | null {
 
 /**
  * Live presence for a side. Returns:
- *   'occupied'    — a person is in bed (movement or calibrated level signal)
+ *   'occupied'    — a person is in bed with available level sensing
  *   'empty'       — reliably sensed empty (level signal evaluable, not occupied),
  *                   or occupied by a light load only (a pet) — see
  *                   `OccupancyClassification`; a cat must not hold the bed on
@@ -183,7 +179,7 @@ function getPoweredOnAtMs(side: Side): number | null {
 function presenceState(side: Side): 'occupied' | 'empty' | 'unsensable' {
   try {
     const occ = getOccupancy(side)
-    if (!occ.available) return occ.occupied ? 'occupied' : 'unsensable'
+    if (!occ.available) return 'unsensable'
     return occ.classification === 'person' ? 'occupied' : 'empty'
   }
   catch {
@@ -208,7 +204,9 @@ function isGlobalCapExceeded(side: Side, globalMaxOnHours: number | null): boole
 /** Whether a reliably-empty side has been empty for its full timeout. */
 function isEmptyTimeoutElapsed(side: Side, minutes: number): boolean {
   const since = emptySince[side]
-  return since != null && Date.now() - since >= minutes * 60_000
+  return occupiedSincePowerOn[side]
+    && sessionStartedAt[side] === getPoweredOnAtMs(side)
+    && since != null && Date.now() - since >= minutes * 60_000
 }
 
 /**
@@ -278,9 +276,23 @@ function evaluateSide(
 
   // Side already off — nothing to evaluate for either cap
   if (!isSidePowered(side)) {
-    clearEmptySince(side)
+    // The controller marks the DB off before commanding hardware. A failed
+    // write must not erase the entry evidence needed to retry after sync.
+    if (!shutdownUnconfirmed[side]) resetPresenceSession(side)
     return
   }
+
+  // Catch off/on cycles between polls too. A new session must observe its
+  // own occupant before an empty bed can trigger presence-based shutdown.
+  const startedAt = getPoweredOnAtMs(side)
+  if (sessionStartedAt[side] !== startedAt) {
+    if (!shutdownUnconfirmed[side]) resetPresenceSession(side)
+    sessionStartedAt[side] = startedAt
+  }
+
+  // Record entry even while the timeout is disabled or temporarily exempt.
+  const presence = presenceState(side)
+  if (presence === 'occupied') occupiedSincePowerOn[side] = true
 
   // Run-once and always-on exempt a side from BOTH the per-side timer and
   // the global cap. Run-once is the user's explicit "keep on until X"; the
@@ -309,8 +321,6 @@ function evaluateSide(
     return
   }
 
-  const presence = presenceState(side)
-
   // Fail-safe: if presence can't be sensed (no fresh capSense2 frame / no
   // calibration), never auto-off on missing data. Reset the countdown so a
   // later loss of signal doesn't carry stale empty time. The global cap above
@@ -325,6 +335,9 @@ function evaluateSide(
     clearEmptySince(side)
     return
   }
+
+  // Preheating an empty bed is intentional; wait for its first occupant.
+  if (!occupiedSincePowerOn[side]) return
 
   // presence === 'empty' and reliably sensed. Stamp the first empty observation,
   // then fire once the bed has been continuously empty for the timeout.
@@ -378,8 +391,8 @@ export async function stopAutoOffWatcher(): Promise<void> {
     clearInterval(pollHandle)
     pollHandle = null
   }
-  clearEmptySince('left')
-  clearEmptySince('right')
+  resetPresenceSession('left')
+  resetPresenceSession('right')
 
   // Await any in-flight powerOffSide() calls
   if (pendingPowerOffs.size > 0) {
@@ -406,12 +419,12 @@ export function restartAutoOffTimers(): void {
 
 /**
  * Cancel the auto-off countdown for a specific side without re-evaluating.
- * Called when a scheduled power-on fires — the side is being turned on
- * intentionally, so any pending auto-off countdown should be aborted.
+ * Called when a scheduled power-on fires — begin a new preheating window,
+ * requiring a fresh occupancy observation before absence can power it off.
  */
 export function cancelAutoOffTimer(side: Side): void {
   if (emptySince[side] != null) {
     console.log(`[auto-off] ${side}: countdown cancelled (scheduled power-on)`)
-    clearEmptySince(side)
   }
+  resetPresenceSession(side)
 }
