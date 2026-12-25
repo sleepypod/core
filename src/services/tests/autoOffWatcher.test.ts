@@ -7,11 +7,12 @@ import type { OccupancyResult } from '@/src/lib/occupancy'
 // ── Shared mocks ──────────────────────────────────────────────────────────
 const setPower = vi.fn(async () => {})
 const connect = vi.fn(async () => {})
+const setTemperature = vi.fn(async () => {})
 const broadcastMutationStatus = vi.fn()
 const markSideMutated = vi.fn()
 
 vi.mock('@/src/hardware/dacMonitor.instance', () => ({
-  getSharedHardwareClient: () => ({ connect, setPower }),
+  getSharedHardwareClient: () => ({ connect, setPower, setTemperature }),
 }))
 
 vi.mock('@/src/streaming/broadcastMutationStatus', () => ({
@@ -67,6 +68,7 @@ vi.mock('@/src/db', async () => {
 })
 
 import * as dbModule from '@/src/db'
+import { getTemperatureController } from '@/src/temperature/instance'
 import { withSideLock } from '@/src/hardware/sideLock'
 import {
   startAutoOffWatcher,
@@ -141,6 +143,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-06-01T00:00:00Z'))
   setPower.mockClear()
   connect.mockClear()
+  setTemperature.mockClear()
   broadcastMutationStatus.mockClear()
   markSideMutated.mockClear()
   occupancyFailure = null
@@ -278,7 +281,7 @@ describe('autoOffWatcher — light loads (pets) read as empty', () => {
     expect(setPower).toHaveBeenCalledWith('left', false)
   })
 
-  it('still treats movement-only occupancy as occupied when the level signal is unsensable', async () => {
+  it('stands down for movement-only occupancy when the level signal is unsensable', async () => {
     mockOccupancy.left = occ(true, false)
     startAfterBedExit()
     await vi.advanceTimersByTimeAsync(120 * 60_000)
@@ -876,5 +879,77 @@ describe('autoOffWatcher — preheating waits for a per-side occupant', () => {
     expect(setPower).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(setPower).toHaveBeenCalledWith('left', false)
+  })
+})
+
+describe('autoOffWatcher — review regressions', () => {
+  it.each(['disabled', 'always-on', 'run-once'] as const)(
+    'remembers an occupant while %s exempts the timer',
+    async (exemption) => {
+      setSideSettings('left', { autoOffMinutes: 1 })
+      if (exemption === 'disabled') setSideSettings('left', { autoOffEnabled: 0 })
+      if (exemption === 'always-on') setSideSettings('left', { alwaysOn: 1 })
+      if (exemption === 'run-once') insertActiveRunOnce('left')
+      mockOccupancy.left = occ(true, true)
+      startAutoOffWatcher()
+      mockOccupancy.left = occ(false, true)
+      await vi.advanceTimersByTimeAsync(2 * 60_000)
+      expect(setPower).not.toHaveBeenCalled()
+
+      setSideSettings('left', { autoOffEnabled: 1, alwaysOn: 0 })
+      sqlite.exec('DELETE FROM run_once_sessions')
+      restartAutoOffTimers()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(setPower).toHaveBeenCalledWith('left', false)
+    },
+  )
+
+  it('does not arm preheating from movement retained before level sensing recovers', async () => {
+    mockOccupancy.left = occ(true, false)
+    startAutoOffWatcher()
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    mockOccupancy.left = occ(false, true)
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+  })
+
+  it('resets occupancy for a successful off/on cycle within the same stored second', async () => {
+    startAfterBedExit()
+    const controller = getTemperatureController()
+    await controller.powerOff('left')
+    await controller.setManual('left', 80)
+    expect(sqlite.prepare('SELECT powered_on_at FROM device_state WHERE side = ?').get('left'))
+      .toEqual({ powered_on_at: Math.floor(Date.now() / 1000) })
+    setPower.mockClear()
+    await vi.advanceTimersByTimeAsync(60 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+  })
+
+  it.each(['connect', 'command'] as const)('retries an empty-bed shutdown after a %s failure and firmware resync', async (failure) => {
+    setSideSettings('left', { autoOffMinutes: 1 })
+    if (failure === 'connect') connect.mockRejectedValueOnce(new Error('offline'))
+    else setPower.mockRejectedValueOnce(new Error('write failed'))
+    startAfterBedExit()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sqlite.prepare('SELECT is_powered FROM device_state WHERE side = ?').get('left'))
+      .toEqual({ is_powered: 0 })
+    // Poll sees the optimistic DB-off before firmware reports the still-on bed.
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    setSideOn('left', Date.now())
+    setPower.mockClear()
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    expect(setPower).toHaveBeenCalledExactlyOnceWith('left', false)
+  })
+
+  it('does not carry failed-shutdown evidence into a subsequent explicit power-on', async () => {
+    setSideSettings('left', { autoOffMinutes: 1 })
+    setPower.mockRejectedValueOnce(new Error('write failed'))
+    startAfterBedExit()
+    await vi.advanceTimersByTimeAsync(60_000)
+    setSideOn('left', Date.now()) // firmware sync restores on before the user acts
+    await getTemperatureController().setManual('left', 80)
+    setPower.mockClear()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
   })
 })
