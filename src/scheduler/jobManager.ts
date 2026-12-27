@@ -1,3 +1,4 @@
+import { presenceSession } from '@/src/services/autoOffPresence'
 import { baseDayNumbers, scopeSides } from '@/src/hardware/base/types'
 import { getBaseController } from '@/src/hardware/base/instance'
 import { getTemperatureController } from '@/src/temperature/instance'
@@ -203,6 +204,9 @@ export class JobManager {
    * and skip. The DAC monitor's status poll will reconcile shortly after.
    */
   private async markSideOff(side: 'left' | 'right'): Promise<void> {
+    presenceSession.recoveryStartedAt[side] = null
+    presenceSession.identityPending[side] = false
+    presenceSession.shutdownUnconfirmed[side] = true
     markSideMutated(side)
     try {
       await db

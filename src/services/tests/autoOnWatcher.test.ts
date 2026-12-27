@@ -1,3 +1,4 @@
+import { presenceSession, resetPresenceSession } from '@/src/services/autoOffPresence'
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { resetControlDatabase } from '@/src/temperature/tests/databaseFixture'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -152,6 +153,8 @@ beforeEach(() => {
   broadcastMutationStatus.mockClear()
   markSideMutated.mockClear()
   cancelAutoOffTimer.mockClear()
+  resetPresenceSession('left')
+  resetPresenceSession('right')
   releaseHeldPowerOff.mockClear()
   shouldBlock.mockReset()
   shouldBlock.mockImplementation(() => false)
@@ -193,6 +196,7 @@ describe('autoOnWatcher — dwell and power-on', () => {
     expect(releaseHeldPowerOff).toHaveBeenCalledWith('left')
     expect(connect).toHaveBeenCalledOnce()
     expect(cancelAutoOffTimer).toHaveBeenCalledWith('left')
+    expect(presenceSession.occupiedSincePowerOn.left).toBe(true)
     expect(broadcastMutationStatus).toHaveBeenCalledWith('left', {})
     expect(log).toHaveBeenCalledWith('[auto-on] left: person in bed, auto-on in 5min if still present')
     expect(log).toHaveBeenCalledWith('[auto-on] Powered on left side (person in bed 5min) → 72°F')
@@ -609,4 +613,20 @@ describe('inWindow / localMinutes', () => {
     expect(localMinutes(t, 'America/Los_Angeles')).toBe(20 * 60)
     expect(localMinutes(t, 'Not/AZone')).toBe(180)
   })
+})
+
+it('retains the observed occupant when the post-power-on timestamp read fails', async () => {
+  mockOccupancy.left = occ('person')
+  const prepare = sqlite.prepare.bind(sqlite)
+  vi.spyOn(sqlite, 'prepare').mockImplementation((sql: string) => {
+    if (sql.startsWith('select') && sql.includes('powered_on_at')) throw new Error('busy')
+    return prepare(sql)
+  })
+  startAutoOnWatcher()
+  await vi.advanceTimersByTimeAsync(5 * MIN)
+  expect(powerOnLocked).toHaveBeenCalledOnce()
+  expect(presenceSession.occupiedSincePowerOn.left).toBe(true)
+  expect(presenceSession.occupancySource.left).toBe('left')
+  expect(presenceSession.identityPending.left).toBe(true)
+  expect(broadcastMutationStatus).toHaveBeenCalledWith('left', {})
 })

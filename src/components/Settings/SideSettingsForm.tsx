@@ -265,6 +265,10 @@ function SideCards({ data, presenceAvailable, onSideChange }: {
             label={`Toggle auto-off for ${sideLabel} side`}
           />
         </SettingRow>
+        <p className="text-xs leading-[1.4] text-fg-2">
+          Before anyone gets in, preheating gets a one-hour grace period, then this countdown starts if the bed is empty.
+          After you get in, the countdown starts when you leave. Requires available presence sensing.
+        </p>
         {/* Presence-sensing gate: explain why auto-off is unavailable / inactive */}
         {presenceUnavailable && (
           <p className="text-xs leading-[1.4] text-warn">

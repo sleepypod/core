@@ -1,3 +1,4 @@
+import { presenceSession, resetPresenceSession } from '@/src/services/autoOffPresence'
 import type { Statement } from 'better-sqlite3'
 import { eq } from 'drizzle-orm'
 import { db, sqlite } from '@/src/db'
@@ -167,9 +168,19 @@ export function getTemperatureController(): TemperatureController {
           lastUpdated: new Date(),
         }
         db.insert(deviceState).values(values).onConflictDoUpdate({ target: deviceState.side, set: values }).run()
+        // Passive reconciliation is not a new session after an uncertain off
+        // or a recovery whose database mirror still needs repair.
+        if (!previous?.isPowered && !presenceSession.shutdownUnconfirmed[side]
+          && presenceSession.recoveryStartedAt[side] == null) resetPresenceSession(side)
         broadcastMutationStatus(side, { targetTemperature: temperature, targetLevel: fahrenheitToLevel(temperature) })
       },
+      onExplicitPowerOn: (side) => {
+        if (presenceSession.shutdownUnconfirmed[side] || presenceSession.recoveryStartedAt[side] != null) resetPresenceSession(side)
+      },
       powerOff: async (side) => {
+        presenceSession.recoveryStartedAt[side] = null
+        presenceSession.identityPending[side] = false
+        presenceSession.shutdownUnconfirmed[side] = true
         // Hardware shutdown is always attempted, including when the DB is unavailable.
         markSideMutated(side)
         try {
@@ -180,6 +191,7 @@ export function getTemperatureController(): TemperatureController {
         finally {
           await getSharedHardwareClient().connect()
           await getSharedHardwareClient().setPower(side, false)
+          resetPresenceSession(side)
           broadcastMutationStatus(side, { targetLevel: 0 })
         }
       },
