@@ -1,0 +1,41 @@
+# shellcheck shell=bash
+# Pin systemd-timesyncd to well-known NTP servers by IP. The WAN block allows
+# NTP (UDP 123), but server hostnames need DNS, which a blocked pod can't
+# count on, so one with internet access off could go unsynced for days. Its
+# clock doesn't survive a reboot either: each boot resumes from the last sync,
+# and schedules then run against the wrong time.
+# The empty NTP= drops the hostnames from the stock config so only this list
+# is tried. An owner's own drop-in that sorts after sleepypod.conf (a LAN
+# server, say) still adds to it.
+# Shared by install and sp-update so existing pods pick it up on update.
+
+# Cloudflare (time.cloudflare.com) and Google (time1/time2.google.com)
+SLEEPYPOD_NTP_SERVERS="162.159.200.1 162.159.200.123 216.239.35.0 216.239.35.4"
+# NIST (time-a-g.nist.gov)
+SLEEPYPOD_NTP_FALLBACK="129.6.15.28"
+
+install_timesyncd_config() {
+  local dir="${TIMESYNCD_CONF_DIR:-/etc/systemd/timesyncd.conf.d}" file tmp
+  file="$dir/sleepypod.conf"
+  # No timesyncd on this image: nothing reads the drop-in.
+  systemctl cat systemd-timesyncd.service >/dev/null 2>&1 || return 0
+  mkdir -p "$dir"
+  tmp=$(mktemp)
+  cat > "$tmp" <<TIMESYNCD
+[Time]
+NTP=
+NTP=$SLEEPYPOD_NTP_SERVERS
+FallbackNTP=$SLEEPYPOD_NTP_FALLBACK
+TIMESYNCD
+  if cmp -s "$tmp" "$file"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  install -m 0644 "$tmp" "$file"
+  rm -f "$tmp"
+  # try-restart leaves a stopped timesyncd stopped. Non-fatal: the drop-in is
+  # read on the next start either way.
+  if ! systemctl try-restart systemd-timesyncd.service 2>/dev/null; then
+    echo "Warning: systemd-timesyncd did not restart with the pinned NTP servers — they apply on the next boot" >&2
+  fi
+}

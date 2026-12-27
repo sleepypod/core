@@ -253,6 +253,8 @@ We block these with **two independent layers**:
 
 The OUTPUT chain DROPs all non-LAN, non-NTP traffic. This is the same firewall that was on the pod before sleepypod — we preserve it.
 
+NTP is allowed through so the clock stays right, but resolving a server's hostname needs DNS, which a blocked pod can't count on, so `install` and `sp-update` pin `systemd-timesyncd` to a short list of well-known servers by IP (Cloudflare, Google, NIST) in `/etc/systemd/timesyncd.conf.d/sleepypod.conf`. The pod's clock does not survive a reboot, so without a sync it resumes from the last one and schedules run late. To use your own server instead, add a drop-in that sorts after it (for example `zz-local.conf` with `NTP=192.168.1.1`).
+
 ### Layer 2: dnsmasq NXDOMAIN (defense-in-depth)
 
 Where `dnsmasq` is installed (Pod 5), `dns-block` makes every name under `8slp.net` and `kinesis.us-east-1.amazonaws.com` nonexistent (NXDOMAIN). This prevents data exfiltration even when iptables are **temporarily opened** for `sp-update` or other maintenance. Its own `sleepypod-dns.service` runs `dnsmasq -k --conf-file=/etc/sleepypod/dnsmasq.conf` on `127.0.0.1:53`, with `address=/8slp.net/` and `address=/kinesis.us-east-1.amazonaws.com/` (no address, so dnsmasq answers NXDOMAIN for the zone and every subdomain), and forwards everything else to the DHCP upstream NetworkManager writes to `/run/NetworkManager/no-stub-resolv.conf` (dnsmasq re-reads it when it changes). NetworkManager's configuration is never changed and it is never restarted: its `dns=dnsmasq` mode needs a DBus-enabled dnsmasq, which the Pod 5 image doesn't ship, and a restart drops Wi-Fi.
