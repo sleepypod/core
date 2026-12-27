@@ -68,7 +68,7 @@ vi.mock('@/src/db', async () => {
 })
 
 import * as dbModule from '@/src/db'
-import { markSessionOccupied } from '@/src/services/autoOffPresence'
+import { markSessionOccupied, presenceSession, capturePresenceSession, restorePresenceSession } from '@/src/services/autoOffPresence'
 import { getTemperatureController } from '@/src/temperature/instance'
 import { withSideLock } from '@/src/hardware/sideLock'
 import {
@@ -1050,5 +1050,114 @@ describe('autoOffWatcher — bounded preheat grace', () => {
     mockOccupancy.left = occ(false, true)
     await vi.advanceTimersByTimeAsync(80 * 60_000)
     expect(setPower.mock.calls).toEqual([['left', false]])
+  })
+})
+
+describe('autoOffWatcher — review regressions', () => {
+  it('enforces the global cap through a failed presence-config read and locked recheck', async () => {
+    setGlobalCap(1)
+    setSideOn('left', Date.now() - 2 * 3600_000)
+    const prepare = sqlite.prepare.bind(sqlite)
+    vi.spyOn(sqlite, 'prepare').mockImplementation((sql: string) => {
+      if (sql.startsWith('select') && sql.includes('side_settings')) throw new Error('busy')
+      return prepare(sql)
+    })
+    startAutoOffWatcher()
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(setPower).toHaveBeenCalledExactlyOnceWith('left', false)
+  })
+
+  it('suppresses presence shutdown while its settings cannot be read', async () => {
+    setSideSettings('left', { autoOffMinutes: 1 })
+    startAfterBedExit()
+    const prepare = sqlite.prepare.bind(sqlite)
+    const spy = vi.spyOn(sqlite, 'prepare').mockImplementation((sql: string) => {
+      if (sql.startsWith('select') && sql.includes('side_settings')) throw new Error('busy')
+      return prepare(sql)
+    })
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+    spy.mockRestore()
+    await vi.advanceTimersByTimeAsync(POLL_MS + 60_000)
+    expect(setPower).toHaveBeenCalledWith('left', false)
+  })
+
+  it('binds a brief auto-on occupant after its timestamp read recovers', async () => {
+    setSideSettings('left', { autoOffMinutes: 1 })
+    markSessionOccupied('left', null)
+    const prepare = sqlite.prepare.bind(sqlite)
+    const spy = vi.spyOn(sqlite, 'prepare').mockImplementation((sql: string) => {
+      if (sql.startsWith('select') && sql.includes('powered_on_at')) throw new Error('busy')
+      return prepare(sql)
+    })
+    startAutoOffWatcher()
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    spy.mockRestore()
+    await vi.advanceTimersByTimeAsync(POLL_MS + 60_000)
+    expect(setPower).toHaveBeenCalledWith('left', false)
+  })
+
+  it('waits for a non-null timestamp before binding auto-on evidence', async () => {
+    setSideSettings('left', { autoOffMinutes: 1 })
+    markSessionOccupied('left', null)
+    sqlite.exec('UPDATE device_state SET powered_on_at=NULL WHERE side=\'left\'')
+    startAutoOffWatcher()
+    expect(presenceSession.identityPending.left).toBe(true)
+    setSideOn('left', Date.now())
+    await vi.advanceTimersByTimeAsync(POLL_MS + 60_000)
+    expect(setPower).toHaveBeenCalledWith('left', false)
+  })
+
+  it('does not repair an old recovery after an explicit off/on cycle', async () => {
+    const original = Date.now() - 90 * 60_000
+    markSessionOccupied('left', original)
+    presenceSession.recoveryStartedAt.left = original
+    await getTemperatureController().powerOff('left')
+    await withSideLock('left', () => getTemperatureController().powerOnLocked('left', 72))
+    startAutoOffWatcher()
+    expect(presenceSession.recoveryStartedAt.left).toBeNull()
+    expect(presenceSession.occupiedSincePowerOn.left).toBe(false)
+    expect(sqlite.prepare('SELECT powered_on_at FROM device_state WHERE side=\'left\'').get())
+      .toEqual({ powered_on_at: Date.now() / 1000 })
+  })
+
+  it('discards recovered entry evidence when the occupancy source changes during a stall', async () => {
+    setSideSettings('left', { autoOffMinutes: 1 })
+    setSideOn('right', Date.now())
+    markSessionOccupied('right', Date.now())
+    const snapshot = capturePresenceSession('right', Date.now())
+    sqlite.exec('UPDATE device_settings SET bed_mode=\'solo-left\', unused_zone_mode=\'follow\'')
+    restorePresenceSession('right', snapshot, Date.now())
+    startAutoOffWatcher()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(setPower).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('repairs a failed recovery mirror without granting new grace (occupied=%s)', async (occupied) => {
+    setSideSettings('left', { autoOffMinutes: 1 })
+    const original = Date.now() - 90 * 60_000
+    if (occupied) markSessionOccupied('left', original)
+    const snapshot = capturePresenceSession('left', original)
+    restorePresenceSession('left', snapshot, original)
+    presenceSession.recoveryStartedAt.left = original
+    sqlite.exec('UPDATE device_state SET is_powered=0, powered_on_at=NULL WHERE side=\'left\'')
+    startAutoOffWatcher()
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(presenceSession.recoveryStartedAt.left).toBe(original)
+    setSideOn('left', Date.now()) // firmware resync assigns a fresh clock
+    const prepare = sqlite.prepare.bind(sqlite)
+    const spy = vi.spyOn(sqlite, 'prepare').mockImplementation((sql: string) => {
+      if (sql.startsWith('update') && sql.includes('powered_on_at')) throw new Error('busy')
+      return prepare(sql)
+    })
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(presenceSession.recoveryStartedAt.left).toBe(original)
+    spy.mockRestore()
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(presenceSession.recoveryStartedAt.left).toBeNull()
+    expect(sqlite.prepare('SELECT powered_on_at FROM device_state WHERE side=\'left\'').get())
+      .toEqual({ powered_on_at: original / 1000 })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(setPower).toHaveBeenCalledExactlyOnceWith('left', false)
   })
 })

@@ -13,6 +13,10 @@ const shared = globalThis as typeof globalThis & {
     occupancySource: Record<Side, Side | null>
     // The optimistic DB-off is not proof that the hardware accepted shutdown.
     shutdownUnconfirmed: Record<Side, boolean>
+    // Auto-on observed entry but could not read the saved session identity yet.
+    identityPending: Record<Side, boolean>
+    // Successful hardware recovery awaiting a database clock repair.
+    recoveryStartedAt: Record<Side, number | null>
   }
 }
 export const presenceSession = shared.__autoOffPresence ??= {
@@ -22,6 +26,8 @@ export const presenceSession = shared.__autoOffPresence ??= {
   preheatStartedAt: { left: null, right: null },
   occupancySource: { left: null, right: null },
   shutdownUnconfirmed: { left: false, right: false },
+  identityPending: { left: false, right: false },
+  recoveryStartedAt: { left: null, right: null },
 }
 
 /** Clear entry evidence at a session boundary or watcher restart. */
@@ -32,6 +38,8 @@ export function resetPresenceSession(side: Side): void {
   presenceSession.preheatStartedAt[side] = null
   presenceSession.occupancySource[side] = null
   presenceSession.shutdownUnconfirmed[side] = false
+  presenceSession.identityPending[side] = false
+  presenceSession.recoveryStartedAt[side] = null
 }
 
 /** Snapshot a running session before a temporary safety cutoff. */
@@ -39,6 +47,7 @@ export function capturePresenceSession(side: Side, poweredOnAt: number | null) {
   return {
     poweredOnAt,
     occupied: presenceSession.occupiedSincePowerOn[side],
+    source: presenceSession.occupancySource[side],
     preheatStartedAt: presenceSession.preheatStartedAt[side] ?? poweredOnAt,
   }
 }
@@ -49,12 +58,16 @@ export function restorePresenceSession(side: Side, snapshot: ReturnType<typeof c
   presenceSession.sessionStartedAt[side] = poweredOnAt
   presenceSession.preheatStartedAt[side] = snapshot.preheatStartedAt ?? poweredOnAt
   presenceSession.occupiedSincePowerOn[side] = snapshot.occupied
+  presenceSession.occupancySource[side] = snapshot.source
 }
 
 /** Auto-on has already observed an occupant before its hardware command. */
-export function markSessionOccupied(side: Side, poweredOnAt: number | null): void {
+export function markSessionOccupied(side: Side, poweredOnAt: number | null, source: Side = side): void {
   resetPresenceSession(side)
   presenceSession.sessionStartedAt[side] = poweredOnAt
   presenceSession.preheatStartedAt[side] = poweredOnAt ?? Date.now()
   presenceSession.occupiedSincePowerOn[side] = true
+  presenceSession.occupancySource[side] = source
+  // Bind once on the next successful state read; the observation is already valid.
+  presenceSession.identityPending[side] = poweredOnAt == null
 }

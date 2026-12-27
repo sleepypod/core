@@ -272,8 +272,12 @@ async function powerOnSide(side: Side, gen: number): Promise<void> {
       // intentional off, so record the on here rather than waiting to sample it.
       state[side].wasPowered = true
       cancelAutoOffTimer(side)
-      const [powered] = db.select({ at: deviceState.poweredOnAt }).from(deviceState).where(eq(deviceState.side, side)).limit(1).all()
-      markSessionOccupied(side, powered?.at?.getTime() ?? null)
+      markSessionOccupied(side, null)
+      try {
+        const [powered] = db.select({ at: deviceState.poweredOnAt }).from(deviceState).where(eq(deviceState.side, side)).limit(1).all()
+        if (powered?.at) markSessionOccupied(side, powered.at.getTime())
+      }
+      catch { /* Bind the observed entry on the next successful watcher read. */ }
       broadcastMutationStatus(side, {})
       const minutes = getConfig()[side].minutes
       console.log(`[auto-on] Powered on ${side} side (person in bed ${minutes}min) → ${status.targetTemperature ?? fallback}°F`)

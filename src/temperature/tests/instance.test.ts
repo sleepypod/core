@@ -1,3 +1,4 @@
+import { markSessionOccupied, presenceSession, resetPresenceSession } from '@/src/services/autoOffPresence'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
 import { resetControlDatabase } from './databaseFixture'
@@ -51,6 +52,8 @@ afterAll(() => fileDatabase.cleanupForTest())
 beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-09-28T22:00:00Z'))
+  resetPresenceSession('left')
+  resetPresenceSession('right')
   safety.blocked = false
   vi.clearAllMocks()
   markFirmwareSynced() // the firmware has reported in, as it has on a running pod
@@ -372,4 +375,18 @@ it.each(['off', 'follow', 'independent'] as const)('solo setup uses the %s unuse
   db.update(deviceSettings).set({ bedMode: 'two' }).run()
   expect(controller.status('right').targetTemperature).toBe(81)
   expect(db.select().from(temperatureSchedules).all()).toHaveLength(3)
+})
+
+it('preserves failed-shutdown evidence through passive reconciliation after firmware resync', async () => {
+  markSessionOccupied('left', Date.now() - 60_000)
+  // Scheduled shutdown marked off, but failed to connect before reaching the controller.
+  presenceSession.shutdownUnconfirmed.left = true
+  db.update(deviceState).set({ isPowered: true, poweredOnAt: new Date() }).where(eq(deviceState.side, 'left')).run()
+  await getTemperatureController().reconcile('left')
+  expect(hardware.setTemperature).toHaveBeenCalledWith('left', 72)
+  expect(presenceSession.occupiedSincePowerOn.left).toBe(true)
+  expect(presenceSession.shutdownUnconfirmed.left).toBe(true)
+  await withSideLock('left', () => getTemperatureController().powerOnLocked('left', 72))
+  expect(presenceSession.occupiedSincePowerOn.left).toBe(false)
+  expect(presenceSession.shutdownUnconfirmed.left).toBe(false)
 })

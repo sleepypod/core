@@ -204,6 +204,8 @@ export class JobManager {
    * and skip. The DAC monitor's status poll will reconcile shortly after.
    */
   private async markSideOff(side: 'left' | 'right'): Promise<void> {
+    presenceSession.recoveryStartedAt[side] = null
+    presenceSession.identityPending[side] = false
     presenceSession.shutdownUnconfirmed[side] = true
     markSideMutated(side)
     try {

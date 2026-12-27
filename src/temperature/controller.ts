@@ -50,6 +50,8 @@ export interface TemperatureControllerDeps {
   connect: () => Promise<void>
   /** Hardware write + state mirror; the caller already owns the side lock. */
   apply: (side: Side, temperature: number, durationSec?: number) => Promise<void>
+  /** Successful explicit power-on/manual command, never passive reconciliation. */
+  onExplicitPowerOn?: (side: Side) => void
   powerOff: (side: Side) => Promise<void>
   publish: (side: Side, status: TemperatureControlStatus) => void
 }
@@ -161,6 +163,7 @@ export class TemperatureController {
     try {
       this.deps.writeHardwareDeadline(side, durationSec === undefined ? null : now + durationSec * 1_000)
       await this.deps.apply(side, temperature, durationSec)
+      this.deps.onExplicitPowerOn?.(side)
       this.applied[side] = temperature
       this.appliedDeadline[side] = this.deps.readHardwareDeadline(side)
       this.poweredOff[side] = false
@@ -211,6 +214,7 @@ export class TemperatureController {
     try {
       if (duration === undefined) await this.deps.apply(side, temperature)
       else await this.deps.apply(side, temperature, duration)
+      this.deps.onExplicitPowerOn?.(side)
     }
     catch (error) {
       this.invalidate(side)

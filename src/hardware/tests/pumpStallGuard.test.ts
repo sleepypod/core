@@ -407,7 +407,7 @@ describe('pumpStallGuard', () => {
     warn.mockRestore()
   })
 
-  it.each(['automatic', 'acknowledged'] as const)('preserves entry evidence and original power-on time on %s recovery', async (mode) => {
+  it.each([['automatic', false], ['acknowledged', false], ['automatic', true], ['acknowledged', true]] as const)('preserves entry evidence and original power-on time on %s recovery (mirror failure=%s)', async (mode, mirrorFailure) => {
     const startedAt = Math.floor((Date.now() - 90 * 60_000) / 1000) * 1000
     sqlite.prepare('UPDATE device_state SET is_powered=1, powered_on_at=? WHERE side=\'left\'').run(startedAt / 1000)
     markSessionOccupied('left', startedAt)
@@ -417,6 +417,11 @@ describe('pumpStallGuard', () => {
     await onFrame({ side: 'left', rpm: 100, expectedActive: true, preStallTarget: 78, preStallDurationSeconds: 28800 })
     // The presence watcher observes the temporary cutoff and clears its state.
     resetPresenceSession('left')
+    const prepare = sqlite.prepare.bind(sqlite)
+    const spy = vi.spyOn(sqlite, 'prepare').mockImplementation((sql: string) => {
+      if (mirrorFailure && sql.startsWith('update "device_state"') && sql.includes('"is_powered"')) throw new Error('busy')
+      return prepare(sql)
+    })
     if (mode === 'automatic') {
       await onFrame({ side: 'left', rpm: 1900, expectedActive: true, preStallTarget: 78, preStallDurationSeconds: 28800 })
       await onFrame({ side: 'left', rpm: 1900, expectedActive: true, preStallTarget: 78, preStallDurationSeconds: 28800 })
@@ -425,11 +430,15 @@ describe('pumpStallGuard', () => {
       const resolution = acknowledge('left')
       if (!resolution.restore || !resolution.rearmToken) throw new Error('Expected a recoverable incident')
       await restoreAcknowledgedSession('left', resolution.restore, resolution.rearmToken)
+      completeResolution('left', resolution.rearmToken)
     }
+    spy.mockRestore()
+    expect(presenceSession.occupancySource.left).toBe('left')
+    expect(presenceSession.recoveryStartedAt.left).toBe(mirrorFailure ? startedAt : null)
     expect(presenceSession.occupiedSincePowerOn.left).toBe(true)
     expect(presenceSession.preheatStartedAt.left).toBe(startedAt)
     expect(sqlite.prepare('SELECT powered_on_at FROM device_state WHERE side=\'left\'').get())
-      .toEqual({ powered_on_at: startedAt / 1000 })
+      .toEqual({ powered_on_at: mirrorFailure ? null : startedAt / 1000 })
   })
 
   it('auto-recovers only when enabled and after recoverySamples healthy frames', async () => {

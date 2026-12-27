@@ -614,3 +614,19 @@ describe('inWindow / localMinutes', () => {
     expect(localMinutes(t, 'Not/AZone')).toBe(180)
   })
 })
+
+it('retains the observed occupant when the post-power-on timestamp read fails', async () => {
+  mockOccupancy.left = occ('person')
+  const prepare = sqlite.prepare.bind(sqlite)
+  vi.spyOn(sqlite, 'prepare').mockImplementation((sql: string) => {
+    if (sql.startsWith('select') && sql.includes('powered_on_at')) throw new Error('busy')
+    return prepare(sql)
+  })
+  startAutoOnWatcher()
+  await vi.advanceTimersByTimeAsync(5 * MIN)
+  expect(powerOnLocked).toHaveBeenCalledOnce()
+  expect(presenceSession.occupiedSincePowerOn.left).toBe(true)
+  expect(presenceSession.occupancySource.left).toBe('left')
+  expect(presenceSession.identityPending.left).toBe(true)
+  expect(broadcastMutationStatus).toHaveBeenCalledWith('left', {})
+})

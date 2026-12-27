@@ -227,9 +227,9 @@ function isEmptyTimeoutElapsed(side: Side, minutes: number): boolean {
 function isStillEligible(side: Side, reason: PowerOffReason): boolean {
   if (isSidePowered(side) !== true || hasActiveRunOnce(side)) return false
   const cfg = getAutoOffConfig()?.[side]
-  if (!cfg) return false
-  if (cfg.alwaysOn || hasActiveRunOnce(cfg.source)) return false
+  if (cfg && (cfg.alwaysOn || hasActiveRunOnce(cfg.source))) return false
   if (reason === 'cap') return isGlobalCapExceeded(side, getGlobalMaxOnHours())
+  if (!cfg) return false
   return cfg.enabled
     && occupancySource[side] === cfg.source
     && presenceState(cfg.source) === 'empty'
@@ -288,7 +288,7 @@ function evaluateSide(
   // Read failures are not session boundaries. Keep entry evidence but require
   // another continuous empty interval once reads recover.
   const powered = isSidePowered(side)
-  const startedAt = getPoweredOnAtMs(side)
+  let startedAt = getPoweredOnAtMs(side)
   if (powered === null || startedAt === undefined) {
     clearEmptySince(side)
     return
@@ -298,8 +298,27 @@ function evaluateSide(
   if (!powered) {
     // The controller marks the DB off before commanding hardware. A failed
     // write must not erase the entry evidence needed to retry after sync.
-    if (!shutdownUnconfirmed[side]) resetPresenceSession(side)
+    if (!shutdownUnconfirmed[side] && presenceSession.recoveryStartedAt[side] == null) resetPresenceSession(side)
     return
+  }
+
+  // Hardware recovery can succeed while its DB mirror fails. Once firmware
+  // confirms power, repair the original clock without issuing another command.
+  const recoveredAt = presenceSession.recoveryStartedAt[side]
+  if (recoveredAt != null) {
+    try {
+      db.update(deviceState).set({ poweredOnAt: new Date(recoveredAt) }).where(eq(deviceState.side, side)).run()
+      startedAt = recoveredAt
+      presenceSession.recoveryStartedAt[side] = null
+    }
+    catch {
+      clearEmptySince(side)
+      return
+    }
+  }
+  if (presenceSession.identityPending[side] && startedAt != null) {
+    sessionStartedAt[side] = startedAt
+    presenceSession.identityPending[side] = false
   }
 
   // Catch off/on cycles between polls too. A new session must observe its
@@ -387,14 +406,17 @@ function evaluateSide(
 
 function poll(): void {
   const config = getAutoOffConfig()
-  if (!config) {
-    for (const side of SIDES) clearEmptySince(side)
-    return
-  }
   const globalMaxOnHours = getGlobalMaxOnHours()
   for (const side of SIDES) {
     try {
-      evaluateSide(side, config, globalMaxOnHours)
+      if (config) evaluateSide(side, config, globalMaxOnHours)
+      else {
+        // Unknown presence settings suspend only the presence timer. The cap
+        // remains independent and rechecks readable exemptions under the lock.
+        clearEmptySince(side)
+        if (!powerOffInFlight.has(side) && isSidePowered(side) === true
+          && !hasActiveRunOnce(side) && isGlobalCapExceeded(side, globalMaxOnHours)) firePowerOff(side, 'cap')
+      }
     }
     catch (error) {
       console.error(

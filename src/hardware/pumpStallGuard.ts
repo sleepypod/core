@@ -17,7 +17,7 @@
  * shouldBlock is read from API route handlers.
  */
 
-import { capturePresenceSession, restorePresenceSession } from '@/src/services/autoOffPresence'
+import { capturePresenceSession, restorePresenceSession, presenceSession } from '@/src/services/autoOffPresence'
 
 import { getTemperatureControllerIfRunning } from '@/src/temperature/instance'
 import { and, desc, eq, isNull, lt, lte } from 'drizzle-orm'
@@ -629,6 +629,10 @@ export async function restoreAcknowledgedSession(
     await client.setTemperature(side, restore.targetTemperature, restore.durationSeconds)
     controller?.recoveredLocked(side, restore.targetTemperature)
     const poweredOnAt = state.presenceBeforeStall?.poweredOnAt ?? Date.now()
+    if (state.presenceBeforeStall) {
+      restorePresenceSession(side, state.presenceBeforeStall, Math.floor(poweredOnAt / 1000) * 1000)
+      presenceSession.recoveryStartedAt[side] = Math.floor(poweredOnAt / 1000) * 1000
+    }
     try {
       db.update(deviceState).set({
         isPowered: true,
@@ -636,7 +640,7 @@ export async function restoreAcknowledgedSession(
         targetTemperature: restore.targetTemperature,
         lastUpdated: new Date(),
       }).where(eq(deviceState.side, side)).run()
-      if (state.presenceBeforeStall) restorePresenceSession(side, state.presenceBeforeStall, Math.floor(poweredOnAt / 1000) * 1000)
+      presenceSession.recoveryStartedAt[side] = null
     }
     catch (err) {
       console.warn('[pumpStallGuard] manual restore device_state update failed:', err instanceof Error ? err.message : err)
@@ -1018,6 +1022,10 @@ async function autoRecover(side: Side, now: number): Promise<void> {
       if (getState()[side] !== state || !state.blocked) return
       controller?.recoveredLocked(side, restore.targetTemperature)
       const poweredOnAt = state.presenceBeforeStall?.poweredOnAt ?? now
+      if (state.presenceBeforeStall) {
+        restorePresenceSession(side, state.presenceBeforeStall, Math.floor(poweredOnAt / 1000) * 1000)
+        presenceSession.recoveryStartedAt[side] = Math.floor(poweredOnAt / 1000) * 1000
+      }
       try {
         db
           .update(deviceState)
@@ -1029,7 +1037,7 @@ async function autoRecover(side: Side, now: number): Promise<void> {
           })
           .where(eq(deviceState.side, side))
           .run()
-        if (state.presenceBeforeStall) restorePresenceSession(side, state.presenceBeforeStall, Math.floor(poweredOnAt / 1000) * 1000)
+        presenceSession.recoveryStartedAt[side] = null
       }
       catch (err) {
         console.warn('[pumpStallGuard] device_state restore failed:', err instanceof Error ? err.message : err)
