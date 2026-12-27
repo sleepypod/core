@@ -1,7 +1,8 @@
 /**
  * Auto-Off Watcher Service
  *
- * Powers a side off after an observed occupant leaves for `autoOffMinutes`, using the
+ * Powers a side off after `autoOffMinutes` of reliable absence. Before the
+ * first occupant, allow a fixed one-hour preheat grace. Uses the
  * LIVE occupancy sensor (`src/lib/occupancy.ts`) — the same signal HomeKit and
  * the web PresenceCard use — rather than the `sleep_records` table.
  *
@@ -23,6 +24,7 @@ import { eq, and } from 'drizzle-orm'
 import { db } from '@/src/db'
 import { deviceSettings, sideSettings, deviceState, runOnceSessions } from '@/src/db/schema'
 import { getTemperatureController } from '@/src/temperature/instance'
+import { scheduleSourceSide } from '@/src/lib/singleSleeper'
 import { getOccupancy } from '@/src/lib/occupancy'
 import { presenceSession, resetPresenceSession } from './autoOffPresence'
 
@@ -30,6 +32,7 @@ import { presenceSession, resetPresenceSession } from './autoOffPresence'
 // Constants
 // ---------------------------------------------------------------------------
 
+const PREHEAT_GRACE_MS = 60 * 60_000
 const POLL_INTERVAL_MS = 30_000 // 30 seconds
 const SIDES = ['left', 'right'] as const
 type Side = (typeof SIDES)[number]
@@ -38,7 +41,7 @@ type Side = (typeof SIDES)[number]
 // Per-side empty-since state
 // ---------------------------------------------------------------------------
 
-const { emptySince, occupiedSincePowerOn, sessionStartedAt, shutdownUnconfirmed } = presenceSession
+const { emptySince, occupiedSincePowerOn, sessionStartedAt, preheatStartedAt, occupancySource, shutdownUnconfirmed } = presenceSession
 
 let pollHandle: ReturnType<typeof setInterval> | null = null
 
@@ -65,7 +68,7 @@ function clearEmptySince(side: Side): void {
 }
 
 /** Check whether the side currently has power. */
-function isSidePowered(side: Side): boolean {
+function isSidePowered(side: Side): boolean | null {
   try {
     const [row] = db
       .select({ isPowered: deviceState.isPowered })
@@ -76,7 +79,7 @@ function isSidePowered(side: Side): boolean {
     return row?.isPowered ?? false
   }
   catch {
-    return false
+    return null
   }
 }
 
@@ -102,33 +105,33 @@ function hasActiveRunOnce(side: Side): boolean {
 }
 
 interface SideConfig {
+  source: Side
   enabled: boolean
   minutes: number
   alwaysOn: boolean
 }
 
 /** Read auto-off config for both sides. */
-function getAutoOffConfig(): Record<Side, SideConfig> {
-  const defaults: SideConfig = { enabled: false, minutes: 30, alwaysOn: false }
+function getAutoOffConfig(): Record<Side, SideConfig> | null {
+  const defaults = { enabled: false, minutes: 30, alwaysOn: false }
   try {
     const rows = db.select().from(sideSettings).all()
-    const left = rows.find(r => r.side === 'left')
-    const right = rows.find(r => r.side === 'right')
-    return {
-      left: {
-        enabled: left?.autoOffEnabled ?? defaults.enabled,
-        minutes: left?.autoOffMinutes ?? defaults.minutes,
-        alwaysOn: left?.alwaysOn ?? defaults.alwaysOn,
-      },
-      right: {
-        enabled: right?.autoOffEnabled ?? defaults.enabled,
-        minutes: right?.autoOffMinutes ?? defaults.minutes,
-        alwaysOn: right?.alwaysOn ?? defaults.alwaysOn,
-      },
+    const [device] = db.select({ bedMode: deviceSettings.bedMode, unusedZoneMode: deviceSettings.unusedZoneMode }).from(deviceSettings).limit(1).all()
+    const bed = { ...device, ...Object.fromEntries(rows.map(row => [row.side, { awayMode: row.awayMode }])) }
+    const configFor = (side: Side): SideConfig => {
+      const source = scheduleSourceSide(side, bed) ?? side
+      const row = rows.find(r => r.side === source)
+      return {
+        source,
+        enabled: row?.autoOffEnabled ?? defaults.enabled,
+        minutes: row?.autoOffMinutes ?? defaults.minutes,
+        alwaysOn: Boolean(row?.alwaysOn || rows.find(r => r.side === side)?.alwaysOn),
+      }
     }
+    return { left: configFor('left'), right: configFor('right') }
   }
   catch {
-    return { left: defaults, right: defaults }
+    return null
   }
 }
 
@@ -151,7 +154,7 @@ function getGlobalMaxOnHours(): number | null {
 }
 
 /** Read poweredOnAt (ms epoch) for a side, or null. */
-function getPoweredOnAtMs(side: Side): number | null {
+function getPoweredOnAtMs(side: Side): number | null | undefined {
   try {
     const [row] = db
       .select({ poweredOnAt: deviceState.poweredOnAt })
@@ -164,7 +167,7 @@ function getPoweredOnAtMs(side: Side): number | null {
     return v instanceof Date ? v.getTime() : (v as number) * 1000
   }
   catch {
-    return null
+    return undefined
   }
 }
 
@@ -201,10 +204,16 @@ function isGlobalCapExceeded(side: Side, globalMaxOnHours: number | null): boole
   return !suspicious && msSincePowerOn > globalMaxOnHours * 3600_000
 }
 
+/** Entry arms the timer immediately; otherwise allow one fixed preheat hour. */
+function mayStartEmptyCountdown(side: Side): boolean {
+  const start = preheatStartedAt[side]
+  return occupiedSincePowerOn[side] || (start != null && Date.now() - start >= PREHEAT_GRACE_MS)
+}
+
 /** Whether a reliably-empty side has been empty for its full timeout. */
 function isEmptyTimeoutElapsed(side: Side, minutes: number): boolean {
   const since = emptySince[side]
-  return occupiedSincePowerOn[side]
+  return mayStartEmptyCountdown(side)
     && sessionStartedAt[side] === getPoweredOnAtMs(side)
     && since != null && Date.now() - since >= minutes * 60_000
 }
@@ -216,12 +225,14 @@ function isEmptyTimeoutElapsed(side: Side, minutes: number): boolean {
  * while it waited. The global cap fires regardless of presence.
  */
 function isStillEligible(side: Side, reason: PowerOffReason): boolean {
-  if (!isSidePowered(side) || hasActiveRunOnce(side)) return false
-  const cfg = getAutoOffConfig()[side]
-  if (cfg.alwaysOn) return false
+  if (isSidePowered(side) !== true || hasActiveRunOnce(side)) return false
+  const cfg = getAutoOffConfig()?.[side]
+  if (!cfg) return false
+  if (cfg.alwaysOn || hasActiveRunOnce(cfg.source)) return false
   if (reason === 'cap') return isGlobalCapExceeded(side, getGlobalMaxOnHours())
   return cfg.enabled
-    && presenceState(side) === 'empty'
+    && occupancySource[side] === cfg.source
+    && presenceState(cfg.source) === 'empty'
     && isEmptyTimeoutElapsed(side, cfg.minutes)
 }
 
@@ -274,8 +285,17 @@ function evaluateSide(
   // A power-off is already queued; it re-checks eligibility once it runs.
   if (powerOffInFlight.has(side)) return
 
+  // Read failures are not session boundaries. Keep entry evidence but require
+  // another continuous empty interval once reads recover.
+  const powered = isSidePowered(side)
+  const startedAt = getPoweredOnAtMs(side)
+  if (powered === null || startedAt === undefined) {
+    clearEmptySince(side)
+    return
+  }
+
   // Side already off — nothing to evaluate for either cap
-  if (!isSidePowered(side)) {
+  if (!powered) {
     // The controller marks the DB off before commanding hardware. A failed
     // write must not erase the entry evidence needed to retry after sync.
     if (!shutdownUnconfirmed[side]) resetPresenceSession(side)
@@ -284,20 +304,28 @@ function evaluateSide(
 
   // Catch off/on cycles between polls too. A new session must observe its
   // own occupant before an empty bed can trigger presence-based shutdown.
-  const startedAt = getPoweredOnAtMs(side)
   if (sessionStartedAt[side] !== startedAt) {
     if (!shutdownUnconfirmed[side]) resetPresenceSession(side)
     sessionStartedAt[side] = startedAt
   }
 
+  if (occupancySource[side] != null && occupancySource[side] !== cfg.source) {
+    occupiedSincePowerOn[side] = false
+    clearEmptySince(side)
+  }
+  occupancySource[side] = cfg.source
+  if (preheatStartedAt[side] == null) {
+    preheatStartedAt[side] = startedAt != null && startedAt <= Date.now() ? startedAt : Date.now()
+  }
+
   // Record entry even while the timeout is disabled or temporarily exempt.
-  const presence = presenceState(side)
+  const presence = presenceState(cfg.source)
   if (presence === 'occupied') occupiedSincePowerOn[side] = true
 
   // Run-once and always-on exempt a side from BOTH the per-side timer and
   // the global cap. Run-once is the user's explicit "keep on until X"; the
   // always-on flag is the perpetual-stay-on directive.
-  if (hasActiveRunOnce(side) || cfg.alwaysOn) {
+  if (hasActiveRunOnce(side) || hasActiveRunOnce(cfg.source) || cfg.alwaysOn) {
     clearEmptySince(side)
     return
   }
@@ -336,8 +364,8 @@ function evaluateSide(
     return
   }
 
-  // Preheating an empty bed is intentional; wait for its first occupant.
-  if (!occupiedSincePowerOn[side]) return
+  // Preheating is intentional, but a missed bedtime must not wait forever.
+  if (!mayStartEmptyCountdown(side)) return
 
   // presence === 'empty' and reliably sensed. Stamp the first empty observation,
   // then fire once the bed has been continuously empty for the timeout.
@@ -359,6 +387,10 @@ function evaluateSide(
 
 function poll(): void {
   const config = getAutoOffConfig()
+  if (!config) {
+    for (const side of SIDES) clearEmptySince(side)
+    return
+  }
   const globalMaxOnHours = getGlobalMaxOnHours()
   for (const side of SIDES) {
     try {
@@ -420,7 +452,8 @@ export function restartAutoOffTimers(): void {
 /**
  * Cancel the auto-off countdown for a specific side without re-evaluating.
  * Called when a scheduled power-on fires — begin a new preheating window,
- * requiring a fresh occupancy observation before absence can power it off.
+ * requiring occupancy or expiration of grace before absence can power it off.
+ * The saved power-on time bounds grace; cancelling cannot extend it.
  */
 export function cancelAutoOffTimer(side: Side): void {
   if (emptySince[side] != null) {

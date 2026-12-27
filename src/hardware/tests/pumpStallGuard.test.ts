@@ -1,3 +1,4 @@
+import { presenceSession, resetPresenceSession, markSessionOccupied } from '@/src/services/autoOffPresence'
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type BetterSqlite3 from 'better-sqlite3'
@@ -154,6 +155,8 @@ function onFrame(input: Parameters<typeof onFrameImpl>[0]): Promise<void> {
 describe('pumpStallGuard', () => {
   beforeEach(() => {
     _resetMutationStamps()
+    resetPresenceSession('left')
+    resetPresenceSession('right')
     frameClock = Date.now()
     resetSchema()
     invalidateGuardSettingsCache()
@@ -402,6 +405,31 @@ describe('pumpStallGuard', () => {
     expect(setPower).toHaveBeenCalledTimes(2)
     expect(setPower).toHaveBeenLastCalledWith('left', false)
     warn.mockRestore()
+  })
+
+  it.each(['automatic', 'acknowledged'] as const)('preserves entry evidence and original power-on time on %s recovery', async (mode) => {
+    const startedAt = Math.floor((Date.now() - 90 * 60_000) / 1000) * 1000
+    sqlite.prepare('UPDATE device_state SET is_powered=1, powered_on_at=? WHERE side=\'left\'').run(startedAt / 1000)
+    markSessionOccupied('left', startedAt)
+    setSettings({ pump_stall_auto_recovery_enabled: 1, pump_stall_recovery_samples: 2 })
+    invalidateGuardSettingsCache()
+    await onFrame({ side: 'left', rpm: 100, expectedActive: true, preStallTarget: 78, preStallDurationSeconds: 28800 })
+    await onFrame({ side: 'left', rpm: 100, expectedActive: true, preStallTarget: 78, preStallDurationSeconds: 28800 })
+    // The presence watcher observes the temporary cutoff and clears its state.
+    resetPresenceSession('left')
+    if (mode === 'automatic') {
+      await onFrame({ side: 'left', rpm: 1900, expectedActive: true, preStallTarget: 78, preStallDurationSeconds: 28800 })
+      await onFrame({ side: 'left', rpm: 1900, expectedActive: true, preStallTarget: 78, preStallDurationSeconds: 28800 })
+    }
+    else {
+      const resolution = acknowledge('left')
+      if (!resolution.restore || !resolution.rearmToken) throw new Error('Expected a recoverable incident')
+      await restoreAcknowledgedSession('left', resolution.restore, resolution.rearmToken)
+    }
+    expect(presenceSession.occupiedSincePowerOn.left).toBe(true)
+    expect(presenceSession.preheatStartedAt.left).toBe(startedAt)
+    expect(sqlite.prepare('SELECT powered_on_at FROM device_state WHERE side=\'left\'').get())
+      .toEqual({ powered_on_at: startedAt / 1000 })
   })
 
   it('auto-recovers only when enabled and after recoverySamples healthy frames', async () => {
@@ -1956,6 +1984,8 @@ describe('pumpStallGuard — side-lock serialization and notice timing', () => {
 
   beforeEach(() => {
     _resetMutationStamps()
+    resetPresenceSession('left')
+    resetPresenceSession('right')
     frameClock = Date.now()
     resetSchema()
     invalidateGuardSettingsCache()

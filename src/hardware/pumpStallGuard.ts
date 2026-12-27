@@ -17,6 +17,8 @@
  * shouldBlock is read from API route handlers.
  */
 
+import { capturePresenceSession, restorePresenceSession } from '@/src/services/autoOffPresence'
+
 import { getTemperatureControllerIfRunning } from '@/src/temperature/instance'
 import { and, desc, eq, isNull, lt, lte } from 'drizzle-orm'
 import { biometricsDb, db } from '@/src/db'
@@ -39,6 +41,7 @@ interface GuardState {
    *  update `action` on the same row. */
   activeAlertId: number | null
   preStall: PumpStallRestore | null
+  presenceBeforeStall: ReturnType<typeof capturePresenceSession> | null
   /** true when the trip-time hardware power-off never went out — retried
    *  on every subsequent frame until it succeeds. */
   cutoffPending: boolean
@@ -103,6 +106,7 @@ function emptyState(): GuardState {
     trippedAt: null,
     activeAlertId: null,
     preStall: null,
+    presenceBeforeStall: null,
     cutoffPending: false,
     lowSince: null,
     lastFrameAt: null,
@@ -489,6 +493,7 @@ export function acknowledge(side: Side, expectedAlertId?: number): {
   releasedState.activeAlertId = alertId ?? expectedAlertId ?? null
   releasedState.trippedAt = trippedAt
   releasedState.preStall = restore
+  releasedState.presenceBeforeStall = state.presenceBeforeStall
   getState()[side] = releasedState
   return {
     restore,
@@ -611,7 +616,6 @@ export async function restoreAcknowledgedSession(
   restore: PumpStallRestore,
   expectedState: object,
 ): Promise<void> {
-  let wrote = false
   await withSideLock(side, async () => {
     const state = getState()[side]
     if (state !== expectedState || !state.resolutionPending) {
@@ -624,25 +628,20 @@ export async function restoreAcknowledgedSession(
     if (restore.durationSeconds <= 0) throw new Error('Hardware heating deadline expired during recovery')
     await client.setTemperature(side, restore.targetTemperature, restore.durationSeconds)
     controller?.recoveredLocked(side, restore.targetTemperature)
-    wrote = true
-  })
-  if (!wrote) throw new Error('pump-stall restore did not reach hardware')
-
-  try {
-    db
-      .update(deviceState)
-      .set({
+    const poweredOnAt = state.presenceBeforeStall?.poweredOnAt ?? Date.now()
+    try {
+      db.update(deviceState).set({
         isPowered: true,
-        poweredOnAt: new Date(),
+        poweredOnAt: new Date(poweredOnAt),
         targetTemperature: restore.targetTemperature,
         lastUpdated: new Date(),
-      })
-      .where(eq(deviceState.side, side))
-      .run()
-  }
-  catch (err) {
-    console.warn('[pumpStallGuard] manual restore device_state update failed:', err instanceof Error ? err.message : err)
-  }
+      }).where(eq(deviceState.side, side)).run()
+      if (state.presenceBeforeStall) restorePresenceSession(side, state.presenceBeforeStall, Math.floor(poweredOnAt / 1000) * 1000)
+    }
+    catch (err) {
+      console.warn('[pumpStallGuard] manual restore device_state update failed:', err instanceof Error ? err.message : err)
+    }
+  })
 }
 
 /** Finish a manual resolution without clobbering a superseding transition. */
@@ -852,6 +851,16 @@ async function trip(side: Side, rpm: number, trippedAt: number): Promise<void> {
   // sessions produce alert rows claiming ~28,700 seconds remained. When the
   // frame path has no countdown, persist no restore instead of fabricating one.
 
+  // Recovery continues this session, including its preheat deadline and entry
+  // evidence. The watcher may see the temporary off state in the meantime.
+  let poweredOnAt: number | null = null
+  try {
+    const [row] = db.select({ at: deviceState.poweredOnAt }).from(deviceState).where(eq(deviceState.side, side)).limit(1).all()
+    poweredOnAt = row?.at?.getTime() ?? null
+  }
+  catch { /* Missing state must not prevent a safety cutoff. */ }
+  state.presenceBeforeStall = capturePresenceSession(side, poweredOnAt)
+
   // Mirror the database state before the hardware write — same ordering as
   // the router power-off path (see sideLock.ts): a queued same-side writer
   // that acquires the lock after the cutoff observes isPowered=false and
@@ -1008,17 +1017,19 @@ async function autoRecover(side: Side, now: number): Promise<void> {
       await client.setTemperature(side, restore.targetTemperature, restore.durationSeconds)
       if (getState()[side] !== state || !state.blocked) return
       controller?.recoveredLocked(side, restore.targetTemperature)
+      const poweredOnAt = state.presenceBeforeStall?.poweredOnAt ?? now
       try {
         db
           .update(deviceState)
           .set({
             isPowered: true,
-            poweredOnAt: new Date(now),
+            poweredOnAt: new Date(poweredOnAt),
             targetTemperature: restore.targetTemperature,
             lastUpdated: new Date(now),
           })
           .where(eq(deviceState.side, side))
           .run()
+        if (state.presenceBeforeStall) restorePresenceSession(side, state.presenceBeforeStall, Math.floor(poweredOnAt / 1000) * 1000)
       }
       catch (err) {
         console.warn('[pumpStallGuard] device_state restore failed:', err instanceof Error ? err.message : err)

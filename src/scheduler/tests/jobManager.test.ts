@@ -1,3 +1,4 @@
+import { presenceSession, markSessionOccupied, resetPresenceSession } from '@/src/services/autoOffPresence'
 vi.mock('@/src/hardware/base/instance', () => ({ getBaseController: vi.fn() }))
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -1661,6 +1662,18 @@ describe('JobManager residual mutation contracts', () => {
       await manager.applyBedConfiguration()
       expect(control.powerOffLocked).not.toHaveBeenCalled()
       expect(control.reconcileLocked.mock.calls).toEqual([['left'], ['right']])
+    })
+
+    it('keeps auto-off entry evidence when scheduled shutdown cannot connect', async () => {
+      resetPresenceSession('left')
+      markSessionOccupied('left', Date.now())
+      selectReturns(awayRows(false, false))
+      hardwareClient.connect.mockRejectedValueOnce(new Error('offline'))
+      await expect(manager.runPowerOffJob(power)).rejects.toThrow('offline')
+      expect(control.powerOffLocked).not.toHaveBeenCalled()
+      expect(presenceSession.shutdownUnconfirmed.left).toBe(true)
+      expect(presenceSession.occupiedSincePowerOn.left).toBe(true)
+      resetPresenceSession('left')
     })
 
     it('powers the away side on and off with the sleeper\'s schedule', async () => {

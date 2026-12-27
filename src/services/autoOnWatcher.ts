@@ -29,6 +29,8 @@
  * behaves like an early schedule start, not a separate temperature preference.
  */
 
+import { markSessionOccupied } from './autoOffPresence'
+
 import { and, eq } from 'drizzle-orm'
 import { db } from '@/src/db'
 import { deviceSettings, deviceState, runOnceSessions, sideSettings } from '@/src/db/schema'
@@ -270,6 +272,8 @@ async function powerOnSide(side: Side, gen: number): Promise<void> {
       // intentional off, so record the on here rather than waiting to sample it.
       state[side].wasPowered = true
       cancelAutoOffTimer(side)
+      const [powered] = db.select({ at: deviceState.poweredOnAt }).from(deviceState).where(eq(deviceState.side, side)).limit(1).all()
+      markSessionOccupied(side, powered?.at?.getTime() ?? null)
       broadcastMutationStatus(side, {})
       const minutes = getConfig()[side].minutes
       console.log(`[auto-on] Powered on ${side} side (person in bed ${minutes}min) → ${status.targetTemperature ?? fallback}°F`)
