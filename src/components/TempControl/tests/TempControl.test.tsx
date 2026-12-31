@@ -27,6 +27,12 @@ describe('TempControl display', () => {
     expect(screen.getByText(sub)).toBeTruthy()
   })
 
+  it('shows the Celsius offset from neutral beside the bed reading in degrees mode', () => {
+    render(<TempControl targetF={76} bedF={82} unit="C" />)
+    expect(screen.getByTestId('temp-numeral').textContent).toBe('24°')
+    expect(screen.getByText('−3 · bed 28°C')).toBeTruthy()
+  })
+
   it('shows the offset from 80°F with degrees underneath in offset mode', () => {
     render(<TempControl display="offset" targetF={76} bedF={82} />)
     expect(screen.getByTestId('temp-numeral').textContent).toBe('−4')
@@ -41,9 +47,10 @@ describe('TempControl display', () => {
     expect(screen.getByText('84°F · bed —')).toBeTruthy()
   })
 
-  it('shows Celsius underneath while the offset stays in °F steps', () => {
+  it('counts the offset in °C steps from neutral when the unit is Celsius', () => {
+    // 76°F shows as 24°C, three whole degrees under the 27°C neutral.
     render(<TempControl display="offset" targetF={76} bedF={null} unit="C" />)
-    expect(screen.getByTestId('temp-numeral').textContent).toBe('−4')
+    expect(screen.getByTestId('temp-numeral').textContent).toBe('−3')
     expect(screen.getByTestId('temp-numeral').nextElementSibling?.textContent).toMatch(/^2\d°C · bed —$/)
   })
 })
@@ -72,6 +79,27 @@ it.each(['dial', 'slider'] as const)('adjusts %s by keyboard with bounds and ign
   fireEvent.keyDown(control, { key: 'ArrowUp' })
   fireEvent.pointerDown(control)
   expect(onCommit).toHaveBeenCalledTimes(6)
+})
+
+it.each(['dial', 'slider'] as const)('steps the %s by one visible Celsius offset and commits whole °F', (variant) => {
+  const onChange = vi.fn(), onCommit = vi.fn()
+  const props = { variant, display: 'offset', unit: 'C', onChange, onCommit } as const
+  const { rerender } = render(<TempControl {...props} targetF={80} />)
+  const control = screen.getByRole('slider')
+  expect(control.getAttribute('aria-valuetext')).toBe('0 (27°C), holding')
+  for (const [key, targetF, offset, celsius] of [
+    ['ArrowUp', 82, '+1', 28],
+    ['ArrowLeft', 81, '0', 27],
+    ['ArrowDown', 79, '−1', 26],
+    ['ArrowRight', 81, '0', 27],
+  ] as const) {
+    fireEvent.keyDown(control, { key })
+    expect(onChange).toHaveBeenLastCalledWith(targetF)
+    expect(onCommit).toHaveBeenLastCalledWith(targetF)
+    rerender(<TempControl {...props} targetF={targetF} />)
+    expect(screen.getByTestId('temp-numeral').textContent).toBe(offset)
+    expect(control.getAttribute('aria-valuetext')).toBe(`${offset} (${celsius}°C), holding`)
+  }
 })
 
 it.each(['dial', 'slider'] as const)('drags and commits the %s, clamping at its ends', (variant) => {

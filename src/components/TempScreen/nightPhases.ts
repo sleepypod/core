@@ -5,7 +5,7 @@ import { endActionForDay, type SchedulePowerRow } from '@/src/lib/scheduleGroupi
 import { TEMP } from '@/src/lib/tempColors'
 import { setpointFToDisplay, type TempUnit } from '@/src/lib/tempUtils'
 import type { TempDisplay } from '@/src/providers/PrefsProvider'
-import { stepTargetF } from './tempScreenUtils'
+import { offsetLabel, stepTargetF } from './tempScreenUtils'
 
 // ── Eight Sleep levels ──────────────────────────────────────────────────────
 // The pod's own scale: hardware level −100…100 in tenths, so −10…+10 with
@@ -43,7 +43,7 @@ export function stepForDisplay(f: number, delta: number, unit: TempUnit, display
 /** Big-number text for a °F set point in the chosen display mode. */
 export function formatForDisplay(f: number, unit: TempUnit, display: TempDisplay): string {
   if (display === 'level') return formatLevel(f)
-  if (display === 'offset') return signed(Math.round(f) - TEMP.BASE_F)
+  if (display === 'offset') return offsetLabel(f, unit)
   return `${Math.round(setpointFToDisplay(f, unit) ?? f)}°${unit}`
 }
 

@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { StatusPanel, type DiagRule, type Diagnostics } from '../StatusPanel'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C' }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value }) }))
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/en/autopilot' }))
 
@@ -51,6 +53,27 @@ describe('StatusPanel diagnostics card', () => {
     expect(screen.getByText('ambient temp 72.3°F now, needs > 75°F')).toBeTruthy()
     expect(screen.getByText(/· dry-run$/)).toBeTruthy()
     expect(screen.getByText('0 live actions sent')).toBeTruthy()
+  })
+
+  it('labels the side and converts both the live reading and window threshold to Celsius', () => {
+    const r: DiagRule = {
+      ...rule,
+      side: 'left',
+      signals: { 'left.waterTemp': 77 },
+      conditions: {
+        kind: 'compare', op: '>',
+        left: { kind: 'window', fn: 'avg', signal: 'left.waterTemp', lastMin: 10 },
+        right: { kind: 'literal', value: 86 },
+      },
+    }
+    tempUnit.value = 'C'
+    try {
+      render(<StatusPanel data={data(r)} loading={false} onKill={vi.fn()} onMode={vi.fn()} />)
+      expect(screen.getByText('left water temp 25°C now, needs > 30°C (10-min avg)')).toBeTruthy()
+    }
+    finally {
+      tempUnit.value = 'F'
+    }
   })
 
   it('groups repeats in the run log and filters by outcome', () => {

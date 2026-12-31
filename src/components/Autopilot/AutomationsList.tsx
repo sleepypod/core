@@ -13,7 +13,8 @@ import { useTimeFormat } from '@/src/providers/TimeFormatProvider'
 import { CircleAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Icon } from './icons'
-import { type BuilderRule, buildSentence, missingLiveSignals, TEMPLATES, type TemplateId } from './builderModel'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
+import { type BuilderRule, buildSentence, localizeTempText, missingLiveSignals, TEMPLATES, type TemplateId } from './builderModel'
 import { backtestLine, type BacktestSummary, type RuleMode } from './automationsLogic'
 
 export interface ListItem {
@@ -29,7 +30,8 @@ const SIDE_CHIP: Record<ListItem['side'], string> = { left: 'L', right: 'R', bot
 
 function RuleSentence({ b }: { b: BuilderRule }) {
   const timeFormat = useTimeFormat()
-  const chunks = buildSentence(b, timeFormat)
+  const { unit } = useTemperatureUnit()
+  const chunks = buildSentence(b, timeFormat, unit)
   return (
     <span className="text-[13px] leading-snug text-fg-2 text-pretty">
       {chunks.map((c, i) => (
@@ -112,6 +114,7 @@ function Row({ a, onMode, onOpen }: { a: ListItem, onMode: (id: number, mode: Ru
 }
 
 function Templates({ onTemplate }: { onTemplate: (id: TemplateId) => void }) {
+  const { unit } = useTemperatureUnit()
   return (
     <div className="flex flex-col gap-2.5">
       <span className="sp-label">Start from a template</span>
@@ -125,8 +128,8 @@ function Templates({ onTemplate }: { onTemplate: (id: TemplateId) => void }) {
               onClick={() => onTemplate(t.id)}
               className="flex cursor-pointer flex-col gap-1.5 rounded-card border border-line bg-surface px-4 py-3.5 text-left transition-colors hover:bg-active"
             >
-              <span className="text-sm font-medium text-fg">{t.title}</span>
-              <span className="text-[13px] leading-snug text-fg-2">{t.description}</span>
+              <span className="text-sm font-medium text-fg">{localizeTempText(t.title, unit)}</span>
+              <span className="text-[13px] leading-snug text-fg-2">{localizeTempText(t.description, unit)}</span>
               <span className={cn('mt-1 flex items-center gap-1.5 font-mono text-[11px]', live ? 'text-ok' : 'text-fg-3')}>
                 <span className="size-1.5 rounded-full bg-current" />
                 {live ? 'live' : 'backtest only'}

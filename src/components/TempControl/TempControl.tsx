@@ -2,9 +2,10 @@
 
 import { useCallback, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
-import { TEMP, tempFToOffset } from '@/src/lib/tempColors'
-import { setpointFToDisplay, type TempUnit } from '@/src/lib/tempUtils'
-import { formatLevel } from '@/src/components/TempScreen/nightPhases'
+import { TEMP } from '@/src/lib/tempColors'
+import { setpointFToDisplay, toF, type TempUnit } from '@/src/lib/tempUtils'
+import { formatLevel, formatSecondary } from '@/src/components/TempScreen/nightPhases'
+import { offsetLabel } from '@/src/components/TempScreen/tempScreenUtils'
 import type { TempDisplay } from '@/src/providers/PrefsProvider'
 
 const W = 280
@@ -46,10 +47,9 @@ function fraction(f: number) {
   return (clampF(f) - TEMP.MIN_F) / (TEMP.MAX_F - TEMP.MIN_F)
 }
 
-/** "+3" · "−4" · "0" — offset from 80°F in whole °F steps, as on the old dial. */
-export function formatOffset(f: number): string {
-  const o = tempFToOffset(Math.round(f))
-  return o > 0 ? `+${o}` : o < 0 ? `−${-o}` : '0'
+/** "+3" · "−4" · "0" — offset from the 80°F neutral in whole degrees of the user's unit, as on the old dial. */
+export function formatOffset(f: number, unit: TempUnit = 'F'): string {
+  return offsetLabel(f, unit)
 }
 
 export interface TempControlProps {
@@ -99,9 +99,9 @@ export function TempControl({
   const display = Math.round(setpointFToDisplay(shownF, unit) ?? shownF)
   const bedDisplay = bedF != null && Number.isFinite(bedF) ? Math.round(setpointFToDisplay(bedF, unit) ?? bedF) : null
   const offsetMode = displayMode !== 'degrees'
-  const relative = displayMode === 'level' ? formatLevel : formatOffset
+  const relative = (v: number) => (displayMode === 'level' ? formatLevel(v) : formatOffset(v, unit))
   const bed = bedDisplay == null ? '—' : `${bedDisplay}°${unit}`
-  const sub = `${offsetMode ? `${display}°${unit}` : formatOffset(shownF)} · bed ${bed}`
+  const sub = `${formatSecondary(shownF, unit, displayMode)} · bed ${bed}`
   const status = statusOverride ?? STATUS_WORD[dir]
   // Scale marks read in the same terms as the big number.
   const mark = (f: number) => (offsetMode ? relative(f) : `${Math.round(setpointFToDisplay(f, unit) ?? f)}°`)
@@ -132,11 +132,15 @@ export function TempControl({
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!interactive) return
-    let next: number | null = null
-    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') next = clampF(Math.round(targetF) + 1)
-    if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') next = clampF(Math.round(targetF) - 1)
-    if (next == null) return
+    let delta: number
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') delta = 1
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') delta = -1
+    else return
     e.preventDefault()
+    // Offset labels count whole display degrees, so step from the rounded reading.
+    const next = displayMode === 'offset' && unit === 'C'
+      ? clampF(Math.round(toF(display + delta)))
+      : clampF(Math.round(targetF) + delta)
     onChange?.(next)
     onCommit?.(next)
   }

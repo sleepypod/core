@@ -11,6 +11,8 @@ import { TempControl } from '@/src/components/TempControl/TempControl'
 import { nightPhases, type NightPhaseKey, type ScheduleTempRow } from '@/src/components/TempScreen/nightPhases'
 import { TempStepper, stepperBackdrop } from '@/src/components/TempScreen/TempStepper'
 import { DAYS_OF_WEEK } from '@/src/lib/scheduleTime'
+import type { TempUnit } from '@/src/lib/tempUtils'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
 import { usePrefs, type ControlVariant, type TempDisplay, type ThemePref } from '@/src/providers/PrefsProvider'
 
 const THEME_OPTIONS: { value: ThemePref, label: string }[] = [
@@ -45,7 +47,7 @@ const TEMP_DISPLAY_OPTIONS: { value: TempDisplay, label: string }[] = [
   { value: 'level', label: 'Eight Sleep' },
 ]
 
-/** Big number on the Temp screen: degrees, ± from 80°F like the old dial, or Eight Sleep's −10…+10 levels. */
+/** Big number on the Temp screen: degrees, ± from the neutral 80°F / 27°C like the old dial, or Eight Sleep's −10…+10 levels. */
 export function TempDisplayControl() {
   const { tempDisplay, setTempDisplay } = usePrefs()
   return (
@@ -140,7 +142,7 @@ const PREVIEW_ROWS: ScheduleTempRow[] = DAYS_OF_WEEK.flatMap((dayOfWeek, i) => [
 ])
 
 /** Static Now / Night / Dawn module for the picker preview. */
-function StepperPreview({ display }: { display: TempDisplay }) {
+function StepperPreview({ display, unit }: { display: TempDisplay, unit: TempUnit }) {
   const now = new Date()
   const phases = nightPhases(PREVIEW_ROWS, now)
   const schedule = {
@@ -157,7 +159,7 @@ function StepperPreview({ display }: { display: TempDisplay }) {
       <TempStepper
         tab="now"
         onTabChange={() => {}}
-        unit="F"
+        unit={unit}
         display={display}
         targetF={81}
         bedF={80}
@@ -211,6 +213,7 @@ function OptionCard({ selected, onSelect, label, preview, mini }: {
 /** Dial / slider choice with a live preview of each variant. */
 export function TempControlPicker() {
   const { control, setControl, tempDisplay } = usePrefs()
+  const { unit } = useTemperatureUnit()
   const options: { value: ControlVariant, label: string, mini: ReactNode }[] = [
     { value: 'dial', label: 'Dial', mini: <MiniDial /> },
     { value: 'slider', label: 'Slider', mini: <MiniSlider /> },
@@ -226,8 +229,8 @@ export function TempControlPicker() {
           label={o.label}
           mini={o.mini}
           preview={o.value === 'stepper'
-            ? <StepperPreview display={tempDisplay} />
-            : <TempControl variant={o.value} display={tempDisplay} targetF={76} bedF={80} />}
+            ? <StepperPreview display={tempDisplay} unit={unit} />
+            : <TempControl variant={o.value} display={tempDisplay} unit={unit} targetF={76} bedF={80} />}
         />
       ))}
     </div>
@@ -239,12 +242,15 @@ export function TempControlPicker() {
  * pod-wide temperature unit.
  */
 export function AppearanceSettings({ temperatureUnit }: { temperatureUnit: string }) {
+  // Same source as the previews, so the hint never disagrees with them mid-switch.
+  const { unit } = useTemperatureUnit()
+  const neutral = unit === 'C' ? '27°C' : '80°F'
   return (
     <div className="flex flex-col gap-3.5">
       <Card>
         <CardHeader title="Temperature control" subtitle="Used on the Temp screen of this device" />
         <TempControlPicker />
-        <SettingRow label="Show as" sub="Offset counts whole degrees from 80°F (0), like the old dial. Eight Sleep uses its −10…+10 levels.">
+        <SettingRow label="Show as" sub={`Offset counts whole degrees from ${neutral} (0), like the old dial. Eight Sleep uses its −10…+10 levels.`}>
           <TempDisplayControl />
         </SettingRow>
       </Card>

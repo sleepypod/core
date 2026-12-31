@@ -8,6 +8,8 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
 import { trpc } from '@/src/utils/trpc'
 import { useSideNames } from '@/src/hooks/useSideNames'
+import { useTemperatureUnit } from '@/src/hooks/useTemperatureUnit'
+import { formatSetpointF } from '@/src/lib/tempUtils'
 import { useShownSides } from '@/src/providers/SideProvider'
 import { Button, Card, CardHeader, InlineError, Skeleton, StatusDot } from '@/src/components/ds'
 import { stepPath } from '@/src/components/Schedule/CurveChart'
@@ -128,6 +130,7 @@ function SummaryLine({ enabled, jobs, drift, next, now }: {
 }) {
   const timeFormat = useTimeFormat()
   const { sideName } = useSideNames()
+  const { unit } = useTemperatureUnit()
   const groups = groupCounts(jobs)
   const status = !enabled
     ? { tone: 'warn' as const, label: 'Disabled' }
@@ -147,7 +150,7 @@ function SummaryLine({ enabled, jobs, drift, next, now }: {
       {next && (
         <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-fg-2 @min-[760px]:ml-auto">
           next
-          <JobValue text={jobText(next, sideName)} className="font-sans text-fg" />
+          <JobValue text={jobText(next, sideName, unit)} className="font-sans text-fg" />
           {`at ${fmtWhen(next.at, now, timeFormat)} · ${fmtIn(next.at, now)}`}
         </span>
       )}
@@ -201,6 +204,8 @@ function NightTimeline({ occurrences, now, next }: { occurrences: TimelineOccurr
 
 function NightChart({ night, now, next, sideName }: { night: Night, now: number, next: TimelineOccurrence | undefined, sideName: (s: Side) => string }) {
   const timeFormat = useTimeFormat()
+  const { unit } = useTemperatureUnit()
+  const deg = (f: number) => formatSetpointF(f, unit, { includeUnit: false })
   const [ref, width] = useWidth<HTMLDivElement>()
   const svgRef = useRef<SVGSVGElement>(null)
   // Same hover as the Schedule chart: a line across the lanes and each side's target at that time.
@@ -229,7 +234,7 @@ function NightChart({ night, now, next, sideName }: { night: Night, now: number,
         x: X(hover),
         label: [fmtTime(hover, timeFormat), ...lanes.map(({ side, lane }) => {
           const target = heldTarget(lane, hover)
-          return `${sideName(side)} ${target === null ? '—' : `${target}°`}`
+          return `${sideName(side)} ${target === null ? '—' : deg(target)}`
         })].join(' · '),
       }
 
@@ -242,7 +247,7 @@ function NightChart({ night, now, next, sideName }: { night: Night, now: number,
             <div key={side} className="flex flex-col justify-center gap-0.5" style={{ height: SIDE_H }}>
               <span className="truncate text-sm">{sideName(side)}</span>
               <span className="font-mono text-[11px] text-fg-3">
-                {temps.length === 0 ? (lane.on.length || lane.off.length ? 'power only' : 'no schedule') : Math.min(...temps) === Math.max(...temps) ? `${temps[0]}°F` : `${Math.min(...temps)}–${Math.max(...temps)}°F`}
+                {temps.length === 0 ? (lane.on.length || lane.off.length ? 'power only' : 'no schedule') : Math.min(...temps) === Math.max(...temps) ? formatSetpointF(temps[0], unit) : `${deg(Math.min(...temps))}–${formatSetpointF(Math.max(...temps), unit)}`}
               </span>
             </div>
           )
@@ -321,6 +326,8 @@ function SideCurve({ lane, top, width, X, next }: {
   next: TimelineOccurrence | undefined
 }) {
   const gradientId = `sched-${top}`
+  const { unit } = useTemperatureUnit()
+  const deg = (f: number) => formatSetpointF(f, unit, { includeUnit: false })
   const temps = lane.points.map(p => p.tempF)
   const lo = Math.min(NEUTRAL_TEMP_F, ...temps) - 1
   const hi = Math.max(NEUTRAL_TEMP_F, ...temps) + 1
@@ -359,10 +366,10 @@ function SideCurve({ lane, top, width, X, next }: {
           <path d={`${path} L${endX},${bottom} L${pts[0].x},${bottom} Z`} fill="var(--text-1)" fillOpacity="0.04" />
           <path d={path} fill="none" stroke={`url(#${gradientId})`} strokeWidth="2" strokeLinejoin="round" />
           {maxP && maxP.tempF !== minP?.tempF && (
-            <text x={maxP.x} y={maxP.y - 8} textAnchor="middle" fill={TONE_VAR[tempTone(maxP.tempF)]} fontSize="10" className="font-mono">{`${maxP.tempF}°`}</text>
+            <text x={maxP.x} y={maxP.y - 8} textAnchor="middle" fill={TONE_VAR[tempTone(maxP.tempF)]} fontSize="10" className="font-mono">{deg(maxP.tempF)}</text>
           )}
           {minP && (
-            <text x={minP.x + 8} y={minP.y + (minP.y > neutralY ? 4 : -6)} fill={TONE_VAR[tempTone(minP.tempF)]} fontSize="10" className="font-mono">{`${minP.tempF}°`}</text>
+            <text x={minP.x + 8} y={minP.y + (minP.y > neutralY ? 4 : -6)} fill={TONE_VAR[tempTone(minP.tempF)]} fontSize="10" className="font-mono">{deg(minP.tempF)}</text>
           )}
         </>
       )}
@@ -384,7 +391,7 @@ function SideCurve({ lane, top, width, X, next }: {
       {nextP && (
         <g data-testid="timeline-next">
           <circle cx={nextP.x} cy={nextP.y} r={6.5} fill="none" stroke="var(--text-1)" strokeWidth="1.5" />
-          <text x={nextP.x} y={nextP.y - 12} textAnchor="middle" fill="var(--text-1)" fontSize="10" className="font-mono">{`next · ${nextP.tempF}°`}</text>
+          <text x={nextP.x} y={nextP.y - 12} textAnchor="middle" fill="var(--text-1)" fontSize="10" className="font-mono">{`next · ${deg(nextP.tempF)}`}</text>
         </g>
       )}
     </g>
@@ -441,6 +448,7 @@ function OffAxisNote({ jobs, x, y, anchor }: { jobs: TimelineOccurrence[], x: nu
 function NextUp({ upcoming, now, onAll }: { upcoming: TimelineOccurrence[], now: number, onAll: () => void }) {
   const timeFormat = useTimeFormat()
   const { sideName } = useSideNames()
+  const { unit } = useTemperatureUnit()
   const rows = upcoming.slice(0, 5)
   return (
     <Card>
@@ -461,7 +469,7 @@ function NextUp({ upcoming, now, onAll }: { upcoming: TimelineOccurrence[], now:
                 <div key={`${o.id}-${o.at}`} className="grid grid-cols-[88px_1fr_auto] items-center gap-3 border-t border-line py-2.5 text-sm first:border-t-0 @min-[640px]:grid-cols-[96px_110px_1fr_auto]">
                   <span className="font-mono">{fmtWhen(o.at, now, timeFormat)}</span>
                   <span className="hidden font-mono text-fg-2 @min-[640px]:block">{fmtIn(o.at, now)}</span>
-                  <JobValue text={jobText(o, sideName)} />
+                  <JobValue text={jobText(o, sideName, unit)} />
                   <span className="truncate font-mono text-xs text-fg-3">{o.id}</span>
                 </div>
               ))}
@@ -485,6 +493,7 @@ const PREVIEW_ROWS = 12
 function AllJobs({ jobs, now, onBack }: { jobs: TimelineJob[], now: number, onBack: () => void }) {
   const timeFormat = useTimeFormat()
   const { sideName } = useSideNames()
+  const { unit } = useTemperatureUnit()
   const [filter, setFilter] = useState<JobGroup | null>(null)
   const [expanded, setExpanded] = useState<Set<JobGroup>>(new Set())
   const groups = groupCounts(jobs)
@@ -514,7 +523,7 @@ function AllJobs({ jobs, now, onBack }: { jobs: TimelineJob[], now: number, onBa
             </div>
             {shown.map(j => (
               <div key={j.id} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-0.5 border-b border-line py-2 text-sm last:border-b-0 @min-[760px]:grid-cols-[minmax(160px,1.2fr)_minmax(160px,1.4fr)_150px_minmax(90px,auto)]">
-                <JobValue text={jobText(j, sideName)} />
+                <JobValue text={jobText(j, sideName, unit)} />
                 <span className="text-right text-xs text-fg-2 @min-[760px]:text-left @min-[760px]:text-sm">{describeSchedule(j, timeFormat)}</span>
                 <span className="font-mono text-xs text-fg-2">{j.nextRun == null ? 'not scheduled' : `${fmtWhen(j.nextRun, now, timeFormat)} · ${fmtIn(j.nextRun, now)}`}</span>
                 <span className="truncate text-right font-mono text-[11px] text-fg-3">{j.id}</span>

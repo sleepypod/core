@@ -6,6 +6,7 @@ import { type TimeFormat, formatClock as formatDisplayClock } from '@/src/lib/ti
  */
 
 import { tempTone, type TempTone } from '@/src/components/Schedule/scheduleFormat'
+import { formatSetpointF, type TempUnit } from '@/src/lib/tempUtils'
 
 export type Side = 'left' | 'right'
 
@@ -92,16 +93,17 @@ export interface JobText {
   tone: TempTone | 'muted'
 }
 
-/** "Left → 80°F", "LED → 2%", "Right → off", "Reboot". */
-export function jobText(job: Pick<TimelineOccurrence, 'type' | 'side' | 'targetTempF' | 'brightness'>, sideName: (s: Side) => string): JobText {
+/** "Left → 80°F" (or 27°C), "LED → 2%", "Right → off", "Reboot". */
+export function jobText(job: Pick<TimelineOccurrence, 'type' | 'side' | 'targetTempF' | 'brightness'>, sideName: (s: Side) => string, unit: TempUnit = 'F'): JobText {
   const who = job.side ? sideName(job.side) : 'Pod'
   const temp = job.targetTempF
+  const deg = (f: number) => formatSetpointF(f, unit)
   switch (job.type) {
     case 'temperature':
     case 'run_once':
-      return temp == null ? { subject: who, value: 'end session', tone: 'muted' } : { subject: who, value: `${temp}°F`, tone: tempTone(temp) }
+      return temp == null ? { subject: who, value: 'end session', tone: 'muted' } : { subject: who, value: deg(temp), tone: tempTone(temp) }
     case 'power_on':
-      return { subject: who, value: temp == null ? 'on' : `on · ${temp}°F`, tone: temp == null ? 'muted' : tempTone(temp) }
+      return { subject: who, value: temp == null ? 'on' : `on · ${deg(temp)}`, tone: temp == null ? 'muted' : tempTone(temp) }
     case 'power_off':
       return { subject: who, value: 'off', tone: 'muted' }
     case 'alarm':

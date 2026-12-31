@@ -40,6 +40,18 @@ describe('offsetLabel', () => {
   it('uses display-unit degrees for °C', () => {
     expect(offsetLabel(89, 'C')).toBe('+5')
   })
+
+  it('matches the difference of the rounded °C degrees shown', () => {
+    // 76°F = 24°C, 81°F = 27°C (the neutral), 83°F = 28°C.
+    expect(offsetLabel(76, 'C')).toBe('−3')
+    expect(offsetLabel(81, 'C')).toBe('0')
+    expect(offsetLabel(83, 'C')).toBe('+1')
+    for (let f = 55; f <= 110; f++) {
+      const shown = Math.round(((f - 32) * 5) / 9)
+      const n = Number(offsetLabel(f, 'C').replace('−', '-').replace('+', ''))
+      expect(n).toBe(shown - 27)
+    }
+  })
 })
 
 describe('nextSetPoint', () => {

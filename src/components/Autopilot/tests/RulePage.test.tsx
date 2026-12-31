@@ -3,6 +3,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RulePage } from '../RulePage'
 import { toAST } from '../builderModel'
+const tempUnit = vi.hoisted(() => ({ value: 'F' as 'F' | 'C', ready: true }))
+vi.mock('@/src/hooks/useTemperatureUnit', () => ({ useTemperatureUnit: () => ({ unit: tempUnit.value, ready: tempUnit.ready }) }))
 
 const m = vi.hoisted(() => ({
   push: vi.fn(),
@@ -100,4 +102,19 @@ it('prefills a new rule from its template and handles absent server rows', () =>
   expect(screen.getByTestId('rule-name').textContent).toBe(requiredTemplate('water-low').name)
   rerender(<RulePage id="7" />)
   expect(screen.getByText('Automation 7 not found')).toBeTruthy()
+})
+
+it('waits for the stored unit before naming a new rule from a template', () => {
+  Object.assign(tempUnit, { value: 'F', ready: false })
+  try {
+    const { rerender } = render(<RulePage id="new" template="hold-room" />)
+    // The editor clones the name once, so it must not start from the °F fallback.
+    expect(screen.queryByTestId('rule-name')).toBeNull()
+    Object.assign(tempUnit, { value: 'C', ready: true })
+    rerender(<RulePage id="new" template="hold-room" />)
+    expect(screen.getByTestId('rule-name').textContent).toBe('Hold room +1.7°C')
+  }
+  finally {
+    Object.assign(tempUnit, { value: 'F', ready: true })
+  }
 })

@@ -1,4 +1,5 @@
 import { type TimeFormat } from '@/src/lib/timeFormat'
+import { toC, toF, type TempUnit } from '@/src/lib/tempUtils'
 /**
  * Builder model — the friendly WHEN/IF/THEN shape the editor edits, plus a
  * bidirectional mapping to the engine AST (src/automation/types.ts) that the
@@ -35,6 +36,11 @@ export interface SignalDef {
   id: string // may contain the {side} template
   label: string
   unit: string
+  /**
+   * Temperature signal (stored and evaluated in °F). 'abs' is a reading that
+   * converts with the 32° offset; 'delta' is a difference that only scales.
+   */
+  temp?: 'abs' | 'delta'
   kind: SignalKind
   group: 'Room' | 'Bed' | 'Bio' | 'Presence' | 'System'
   icon: string
@@ -46,15 +52,15 @@ export interface SignalDef {
 
 /** Numeric, engine-evaluable signals (subset wired for live read and/or backtest). */
 export const SIGNALS: SignalDef[] = [
-  { id: 'ambient.temperature', label: 'Ambient temp', unit: '°F', kind: 'num', group: 'Room', icon: 'Thermometer' },
+  { id: 'ambient.temperature', label: 'Ambient temp', unit: '°F', temp: 'abs', kind: 'num', group: 'Room', icon: 'Thermometer' },
   { id: 'ambient.humidity', label: 'Ambient humidity', unit: '%', kind: 'num', group: 'Room', icon: 'Droplet' },
   { id: 'ambient.light', label: 'Ambient light', unit: 'lux', kind: 'num', group: 'Room', icon: 'Moon' },
-  { id: '{side}.currentTemperature', label: 'Current temp (level)', unit: '°F', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
-  { id: '{side}.targetTemperature', label: 'Target temp (level)', unit: '°F', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
-  { id: '{side}.surfaceTemp', label: 'Bed surface temp', unit: '°F', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
-  { id: '{side}.surfaceTemp.spread', label: 'Surface temp spread', unit: '°F', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
-  { id: '{side}.surfaceTemp.gradient', label: 'Surface temp gradient', unit: '°F', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
-  { id: '{side}.waterTemp', label: 'Water temp', unit: '°F', kind: 'num', group: 'Bed', icon: 'Droplet', perSide: true },
+  { id: '{side}.currentTemperature', label: 'Current temp (level)', unit: '°F', temp: 'abs', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
+  { id: '{side}.targetTemperature', label: 'Target temp (level)', unit: '°F', temp: 'abs', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
+  { id: '{side}.surfaceTemp', label: 'Bed surface temp', unit: '°F', temp: 'abs', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
+  { id: '{side}.surfaceTemp.spread', label: 'Surface temp spread', unit: '°F', temp: 'delta', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
+  { id: '{side}.surfaceTemp.gradient', label: 'Surface temp gradient', unit: '°F', temp: 'delta', kind: 'num', group: 'Bed', icon: 'Thermometer', perSide: true },
+  { id: '{side}.waterTemp', label: 'Water temp', unit: '°F', temp: 'abs', kind: 'num', group: 'Bed', icon: 'Droplet', perSide: true },
   { id: '{side}.movement', label: 'Movement', unit: '', kind: 'num', group: 'Bio', icon: 'Activity', perSide: true, max: 1000 },
   { id: '{side}.heartRate', label: 'Heart rate', unit: 'bpm', kind: 'num', group: 'Bio', icon: 'Heart', perSide: true },
   { id: '{side}.hrv', label: 'HRV', unit: 'ms', kind: 'num', group: 'Bio', icon: 'Pulse', perSide: true },
@@ -426,9 +432,103 @@ export function sigLabel(id: string): string {
   const s = SIGNALS.find(x => x.id === id || x.id === `{side}.${base}`)
   return s ? s.label : base
 }
-export function sigUnit(id: string): string {
-  const s = SIGNALS.find(x => x.id === id)
-  return s ? s.unit : ''
+function sigDef(id: string): SignalDef | undefined {
+  const templ = id.replace(/^(left|right)\./, '{side}.')
+  return SIGNALS.find(x => x.id === id || x.id === templ)
+}
+
+/** Unit suffix for a signal; temperature signals follow the user's unit. */
+export function sigUnit(id: string, unit: TempUnit = 'F'): string {
+  const s = sigDef(id)
+  if (!s) return ''
+  return s.temp ? `°${unit}` : s.unit
+}
+
+const round2 = (v: number) => Math.round(v * 100) / 100
+
+/** A whole-degree-ish °F difference in the user's unit (1.8°F → 1°C). */
+export function tempDeltaToDisplay(deltaF: number, unit: TempUnit): number {
+  return unit === 'C' ? round2((deltaF * 5) / 9) : deltaF
+}
+
+/** A difference typed in the user's unit, back to °F for storage. */
+export function tempDeltaFromDisplay(delta: number, unit: TempUnit): number {
+  return unit === 'C' ? round2((delta * 9) / 5) : delta
+}
+
+/** An absolute °F temperature in the user's unit. */
+export function tempToDisplay(f: number, unit: TempUnit): number {
+  return unit === 'C' ? round2(toC(f)) : f
+}
+
+/** An absolute temperature typed in the user's unit, back to °F for storage. */
+export function tempFromDisplay(v: number, unit: TempUnit): number {
+  return unit === 'C' ? round2(toF(v)) : v
+}
+
+/** A signal's stored value (°F for temperatures) in the user's unit; others pass through. */
+export function sigValueToDisplay(id: string, value: number, unit: TempUnit): number {
+  const kind = sigDef(id)?.temp
+  if (kind === 'abs') return tempToDisplay(value, unit)
+  if (kind === 'delta') return tempDeltaToDisplay(value, unit)
+  return value
+}
+
+/** A value typed for a signal in the user's unit, back to the stored unit. */
+export function sigValueFromDisplay(id: string, value: number, unit: TempUnit): number {
+  const kind = sigDef(id)?.temp
+  if (kind === 'abs') return tempFromDisplay(value, unit)
+  if (kind === 'delta') return tempDeltaFromDisplay(value, unit)
+  return value
+}
+
+/** Rounded for reading: whole numbers past 100, one decimal below. */
+function fmtNum(v: number): string {
+  return Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10)
+}
+
+/**
+ * A windowed sum of absolute temperatures can't convert as one reading (each
+ * sample carries the 32° offset), and a count isn't a temperature at all, so
+ * both stay as stored: sums read in °F, counts are unitless.
+ */
+function convertsAsReading(agg: string | undefined): boolean {
+  return agg !== 'sum' && agg !== 'count'
+}
+
+/** A compared value (optionally a window aggregate) in the user's unit. */
+export function aggValueToDisplay(id: string, agg: string | undefined, value: number, unit: TempUnit): number {
+  return convertsAsReading(agg) ? sigValueToDisplay(id, value, unit) : value
+}
+
+/** A compared value typed in the user's unit, back to the stored unit. */
+export function aggValueFromDisplay(id: string, agg: string | undefined, value: number, unit: TempUnit): number {
+  return convertsAsReading(agg) ? sigValueFromDisplay(id, value, unit) : value
+}
+
+/** Unit suffix for a compared value: sums stay °F, counts have none. */
+export function aggUnit(id: string, agg: string | undefined, unit: TempUnit): string {
+  if (agg === 'count') return ''
+  return sigUnit(id, agg === 'sum' ? 'F' : unit)
+}
+
+/**
+ * Text for a compared value: temperatures that were converted read rounded,
+ * anything else keeps the precision the rule compares against.
+ */
+export function fmtCompared(id: string, agg: string | undefined, value: number, unit: TempUnit): string {
+  const shown = aggValueToDisplay(id, agg, value, unit)
+  return `${shown === value ? String(value) : fmtNum(shown)}${aggUnit(id, agg, unit)}`
+}
+
+/** A clamp bound in whole display degrees (whole °C for Celsius). */
+export function clampToDisplay(f: number, unit: TempUnit): number {
+  return unit === 'C' ? Math.round(toC(f)) : f
+}
+
+/** A clamp bound typed in the user's unit, as the whole °F the server requires. */
+export function clampFromDisplay(v: number, unit: TempUnit): number {
+  return Math.round(unit === 'C' ? toF(v) : v)
 }
 
 function opWord(op: UiOp): string {
@@ -445,21 +545,22 @@ export function fmtClock(hhmm: string, timeFormat: TimeFormat = '12h'): string {
 }
 
 /** Assemble the plain-English "reads as" sentence with highlightable spans. */
-export function buildSentence(r: BuilderRule, timeFormat: TimeFormat = '12h'): SentenceChunk[] {
+export function buildSentence(r: BuilderRule, timeFormat: TimeFormat = '12h', unit: TempUnit = 'F'): SentenceChunk[] {
   const out: SentenceChunk[] = []
+  const val = (id: string, v: number, agg?: string) => fmtCompared(id, agg, v, unit)
   const sideShort = r.side === 'both' ? '' : `${r.side}-side `
   out.push({ text: 'When ' })
   const w = r.when
   if (w.type === 'agg') {
     out.push({ text: `${sideShort}${sigLabel(w.signal).toLowerCase()} `, hot: true })
     out.push({ text: `${w.agg === 'avg' ? 'averages' : w.agg} ` })
-    out.push({ text: `${opWord(w.op)} ${w.value}`, hot: true })
+    out.push({ text: `${opWord(w.op)} ${val(w.signal, w.value, w.agg)}`, hot: true })
     out.push({ text: ` over the last ` })
     out.push({ text: `${w.window} min`, hot: true })
   }
   else if (w.type === 'cond') {
     out.push({ text: `${sideShort}${sigLabel(w.signal).toLowerCase()} `, hot: true })
-    out.push({ text: `${opWord(w.op)} ${w.value}${sigUnit(w.signal)}`, hot: true })
+    out.push({ text: `${opWord(w.op)} ${val(w.signal, w.value)}`, hot: true })
   }
   else if (w.type === 'change') {
     out.push({ text: `${sideShort}${sigLabel(w.signal).toLowerCase()} `, hot: true })
@@ -472,7 +573,7 @@ export function buildSentence(r: BuilderRule, timeFormat: TimeFormat = '12h'): S
   for (const c of r.ifs) {
     out.push({ text: ', and ' })
     if (c.type === 'time') out.push({ text: `it's between ${fmtClock(c.between[0], timeFormat)}–${fmtClock(c.between[1], timeFormat)}`, hot: true })
-    else out.push({ text: `${sigLabel(c.signal).toLowerCase()} ${opWord(c.op)} ${c.value}`, hot: true })
+    else out.push({ text: `${sigLabel(c.signal).toLowerCase()} ${opWord(c.op)} ${val(c.signal, c.value)}`, hot: true })
   }
   out.push({ text: ', ' })
   r.then.forEach((a, i) => {
@@ -481,12 +582,12 @@ export function buildSentence(r: BuilderRule, timeFormat: TimeFormat = '12h'): S
       if (a.expr != null) {
         out.push({ text: `set temperature to ` })
         out.push({ text: a.expr, hot: true, mono: true })
-        out.push({ text: ` (clamped ${a.clamp[0]}–${a.clamp[1]}°F)` })
+        out.push({ text: ` (${unit === 'C' ? 'expression in °F, ' : ''}clamped ${clampToDisplay(a.clamp[0], unit)}–${clampToDisplay(a.clamp[1], unit)}°${unit})` })
       }
       else {
         const delta = a.delta ?? 0
         out.push({ text: `${delta < 0 ? 'lower' : 'raise'} temperature by ` })
-        out.push({ text: `${Math.abs(delta)}°F`, hot: true })
+        out.push({ text: `${fmtNum(tempDeltaToDisplay(Math.abs(delta), unit))}°${unit}`, hot: true })
         if (a.revert) out.push({ text: ` for ${a.revert} min then revert` })
       }
     }
@@ -592,6 +693,13 @@ export const TEMPLATES: readonly RuleTemplate[] = [
 ]
 
 /** A template's prefilled rule, or null for an unknown id. */
-export function templateRule(id: string | null | undefined): BuilderRule | null {
-  return TEMPLATES.find(t => t.id === id)?.rule() ?? null
+export function templateRule(id: string | null | undefined, unit: TempUnit = 'F'): BuilderRule | null {
+  const rule = TEMPLATES.find(t => t.id === id)?.rule()
+  return rule ? { ...rule, name: localizeTempText(rule.name, unit) } : null
+}
+
+/** Template copy's "3°F" differences in the user's unit ("1.7°C"). */
+export function localizeTempText(text: string, unit: TempUnit): string {
+  if (unit === 'F') return text
+  return text.replace(/(\d+(?:\.\d+)?)°F/g, (_, n: string) => `${fmtNum(tempDeltaToDisplay(Number(n), unit))}°C`)
 }

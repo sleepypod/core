@@ -4,18 +4,20 @@
  * data is always Celsius; the hook converts at display time.
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const trpcMock = vi.hoisted(() => {
-  const state: { data: any } = { data: undefined }
+  const state: {
+    data?: { device: { temperatureUnit?: string } }
+    isError: boolean
+    isFetched: boolean
+  } = { isError: false, isFetched: false }
   return {
     state,
     trpc: {
       settings: {
-        getAll: { useQuery: vi.fn(() => ({ data: state.data })) },
+        getAll: { useQuery: vi.fn(() => ({ ...state })) },
       },
     },
   }
@@ -27,6 +29,8 @@ import { useTemperatureUnit } from '../useTemperatureUnit'
 
 afterEach(() => {
   trpcMock.state.data = undefined
+  trpcMock.state.isError = false
+  trpcMock.state.isFetched = false
 })
 
 describe('useTemperatureUnit', () => {
@@ -44,9 +48,29 @@ describe('useTemperatureUnit', () => {
     expect(result.current.suffix).toBe('°F')
   })
 
+  it('keeps the fallback editor ready through a refetch after an initial failure', () => {
+    const { result, rerender } = renderHook(() => useTemperatureUnit())
+    expect(result.current.ready).toBe(false)
+    trpcMock.state.isFetched = true
+    trpcMock.state.isError = true
+    rerender()
+    expect(result.current.ready).toBe(true)
+    expect(result.current.unit).toBe('F')
+    // A second observer starts a retry with no cached data.
+    trpcMock.state.isError = false
+    rerender()
+    expect(result.current.ready).toBe(true)
+    expect(result.current.unit).toBe('F')
+    trpcMock.state.data = { device: { temperatureUnit: 'C' } }
+    rerender()
+    expect(result.current.ready).toBe(true)
+    expect(result.current.unit).toBe('C')
+  })
+
   it('uses Celsius when settings prefer C', () => {
     trpcMock.state.data = { device: { temperatureUnit: 'C' } }
     const { result } = renderHook(() => useTemperatureUnit())
+    expect(result.current.ready).toBe(true)
     expect(result.current.unit).toBe('C')
     expect(result.current.suffix).toBe('°C')
   })

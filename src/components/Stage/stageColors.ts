@@ -5,6 +5,7 @@ import { TEMP } from '@/src/lib/tempColors'
 import { setpointFToDisplay } from '@/src/lib/tempUtils'
 import type { TempUnit } from '@/src/lib/tempUtils'
 import { formatLevel } from '@/src/components/TempScreen/nightPhases'
+import { offsetLabel } from '@/src/components/TempScreen/tempScreenUtils'
 import type { TempDisplay } from '@/src/providers/PrefsProvider'
 
 export type StageSide = 'left' | 'right'
@@ -85,14 +86,11 @@ export function sideStatus(side: SideReading, unit: TempUnit, display: TempDispl
     : { word: 'WARMING', text: 'WARMING', color: STAGE.warming }
 }
 
-/** Degrees ("72°"), the ± offset from 80°F ("+3"), or the Eight Sleep level ("−2"). */
+/** Degrees ("72°"), the ± offset from 80°F in the user's unit ("+3"), or the Eight Sleep level ("−2"). */
 export function formatStageTemp(f: number | null | undefined, unit: TempUnit, display: TempDisplay): string {
   if (f == null || !Number.isFinite(f)) return '—'
   if (display === 'level') return formatLevel(f)
-  if (display === 'offset') {
-    const o = Math.round(f) - TEMP.BASE_F
-    return o > 0 ? `+${o}` : o < 0 ? `−${-o}` : '0'
-  }
+  if (display === 'offset') return offsetLabel(f, unit)
   return `${Math.round(setpointFToDisplay(f, unit) ?? f)}°`
 }
 
