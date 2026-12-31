@@ -73,6 +73,10 @@ function Chart({ r, unit, agg }: { r: BacktestResult, unit: TempUnit, agg?: stri
   const timeFormat = useTimeFormat()
   // Labels convert to the user's unit; positions stay on the °F data.
   const primaryLabel = (v: number) => aggValueToDisplay(r.primary?.key ?? '', agg, v, unit)
+  const thresholdLabel = (value: number) => {
+    const shown = primaryLabel(value)
+    return shown === value ? value : Math.round(shown * 10) / 10
+  }
   const N = r.clockMin.length
   if (N < 2) return <div className="px-2 py-8 text-center text-[12px] text-fg-3">Not enough data in this window to replay.</div>
 
@@ -222,7 +226,7 @@ function Chart({ r, unit, agg }: { r: BacktestResult, unit: TempUnit, agg?: stri
         {!policy && r.threshold != null && r.primaryAxis && (
           <>
             <line x1={mL} x2={W - mR} y1={yPrimary(r.threshold)} y2={yPrimary(r.threshold)} stroke="var(--status-danger)" strokeWidth="1.2" strokeDasharray="4 3" opacity="0.6" />
-            <text x={W - mR + 3} y={yPrimary(r.threshold) + 3} className="font-mono" style={{ fontSize: 9, fill: 'var(--status-danger)' }}>{Math.round(primaryLabel(r.threshold) * 10) / 10}</text>
+            <text x={W - mR + 3} y={yPrimary(r.threshold) + 3} className="font-mono" style={{ fontSize: 9, fill: 'var(--status-danger)' }}>{thresholdLabel(r.threshold)}</text>
           </>
         )}
 

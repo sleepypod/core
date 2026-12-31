@@ -4,18 +4,20 @@
  * data is always Celsius; the hook converts at display time.
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-
 import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const trpcMock = vi.hoisted(() => {
-  const state: { data: any, isError: boolean } = { data: undefined, isError: false }
+  const state: {
+    data?: { device: { temperatureUnit?: string } }
+    isError: boolean
+    isFetched: boolean
+  } = { isError: false, isFetched: false }
   return {
     state,
     trpc: {
       settings: {
-        getAll: { useQuery: vi.fn(() => ({ data: state.data, isError: state.isError })) },
+        getAll: { useQuery: vi.fn(() => ({ ...state })) },
       },
     },
   }
@@ -28,6 +30,7 @@ import { useTemperatureUnit } from '../useTemperatureUnit'
 afterEach(() => {
   trpcMock.state.data = undefined
   trpcMock.state.isError = false
+  trpcMock.state.isFetched = false
 })
 
 describe('useTemperatureUnit', () => {
@@ -45,20 +48,29 @@ describe('useTemperatureUnit', () => {
     expect(result.current.suffix).toBe('°F')
   })
 
-  it('is ready once settings load, or once loading fails (falling back to °F)', () => {
-    expect(renderHook(() => useTemperatureUnit()).result.current.ready).toBe(false)
+  it('keeps the fallback editor ready through a refetch after an initial failure', () => {
+    const { result, rerender } = renderHook(() => useTemperatureUnit())
+    expect(result.current.ready).toBe(false)
+    trpcMock.state.isFetched = true
     trpcMock.state.isError = true
-    const failed = renderHook(() => useTemperatureUnit()).result.current
-    expect(failed.ready).toBe(true)
-    expect(failed.unit).toBe('F')
+    rerender()
+    expect(result.current.ready).toBe(true)
+    expect(result.current.unit).toBe('F')
+    // A second observer starts a retry with no cached data.
     trpcMock.state.isError = false
+    rerender()
+    expect(result.current.ready).toBe(true)
+    expect(result.current.unit).toBe('F')
     trpcMock.state.data = { device: { temperatureUnit: 'C' } }
-    expect(renderHook(() => useTemperatureUnit()).result.current.ready).toBe(true)
+    rerender()
+    expect(result.current.ready).toBe(true)
+    expect(result.current.unit).toBe('C')
   })
 
   it('uses Celsius when settings prefer C', () => {
     trpcMock.state.data = { device: { temperatureUnit: 'C' } }
     const { result } = renderHook(() => useTemperatureUnit())
+    expect(result.current.ready).toBe(true)
     expect(result.current.unit).toBe('C')
     expect(result.current.suffix).toBe('°C')
   })

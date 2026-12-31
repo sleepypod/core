@@ -56,13 +56,17 @@ it('re-expresses the net effect and setpoint range in Celsius', () => {
   expect(screen.getByText('18–27°C')).toBeTruthy()
   expect(screen.queryByText(/°F/)).toBeNull()
 })
+it.each(['F', 'C'] as const)('preserves fractional movement thresholds in °%s mode', (unit) => {
+  tempUnit.value = unit
+  render(<BacktestPanel result={{ ...result, threshold: 0.04 }} loading={false} nights={[]} nightId={null} onNight={vi.fn()} />)
+  expect(screen.getByText('0.04')).toBeTruthy()
+})
 it('labels the threshold in the user unit, and leaves a windowed sum in °F', () => {
   tempUnit.value = 'C'
-  const r = { ...result, primary: { key: 'ambient.temperature', label: 'Ambient temp', values: [70, null, 72, 77, 75, 71] }, threshold: 77, primaryAxis: { min: 0, max: 100, unit: '°F' } } as BacktestResult
-  const { container, rerender } = render(<BacktestPanel result={r} loading={false} nights={[]} nightId={null} onNight={vi.fn()} />)
-  const texts = () => [...container.querySelectorAll('text')].map(t => t.textContent)
-  expect(texts()).toContain('25')
-  expect(texts()).not.toContain('77')
+  const r = { ...result, primary: { key: 'ambient.temperature', label: 'Ambient temp', values: [70, null, 72, 77, 75, 71] }, threshold: 76.04, primaryAxis: { min: 0, max: 100, unit: '°F' } } as BacktestResult
+  const { rerender } = render(<BacktestPanel result={r} loading={false} nights={[]} nightId={null} onNight={vi.fn()} />)
+  const y = screen.getByText('24.5').getAttribute('y')
+  expect(screen.queryByText('76.04')).toBeNull()
   rerender(<BacktestPanel result={r} agg="sum" loading={false} nights={[]} nightId={null} onNight={vi.fn()} />)
-  expect(texts()).toContain('77')
+  expect(screen.getByText('76.04').getAttribute('y')).toBe(y)
 })
