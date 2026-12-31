@@ -6,7 +6,7 @@ If this is a stock Pod and you do not already have an administrator shell, start
 
 - **Pod 3 with an SD card:** use the separate SD-card procedure linked from the guide; back up the card first.
 - **Pod 3 without an SD card, Pod 4, or Pod 5:** the documented serial path uses a TC2070-IDC harness, an FT232RL adapter with 3.3 V logic, and three signal wires. Match your board revision and connector orientation to the photos.
-- **Pod 5:** complete initial setup in the Eight Sleep app first, as described in the current upstream procedure.
+- **Pod 5:** do not set the Pod up in the Eight Sleep app before rooting it. An app update can write `bootdelay=-2` into the U-Boot environment, which hides the autoboot prompt the serial procedure needs. Not every updated Pod has it; the guide explains how to tell.
 
 The serial console uses 921600 baud. The guide distinguishes commands for your computer, the U-Boot prompt, and the Pod's Linux shell. The documented boot arguments target slot A; do not substitute an unverified partition or save temporary boot arguments permanently.
 
