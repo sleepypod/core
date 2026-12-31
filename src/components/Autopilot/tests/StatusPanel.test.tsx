@@ -55,6 +55,27 @@ describe('StatusPanel diagnostics card', () => {
     expect(screen.getByText('0 live actions sent')).toBeTruthy()
   })
 
+  it('labels the side and converts both the live reading and window threshold to Celsius', () => {
+    const r: DiagRule = {
+      ...rule,
+      side: 'left',
+      signals: { 'left.waterTemp': 77 },
+      conditions: {
+        kind: 'compare', op: '>',
+        left: { kind: 'window', fn: 'avg', signal: 'left.waterTemp', lastMin: 10 },
+        right: { kind: 'literal', value: 86 },
+      },
+    }
+    tempUnit.value = 'C'
+    try {
+      render(<StatusPanel data={data(r)} loading={false} onKill={vi.fn()} onMode={vi.fn()} />)
+      expect(screen.getByText('left water temp 25°C now, needs > 30°C (10-min avg)')).toBeTruthy()
+    }
+    finally {
+      tempUnit.value = 'F'
+    }
+  })
+
   it('groups repeats in the run log and filters by outcome', () => {
     render(<StatusPanel data={data()} loading={false} onKill={vi.fn()} onMode={vi.fn()} />)
     expect(screen.getByText('17:58 – 18:00')).toBeTruthy()

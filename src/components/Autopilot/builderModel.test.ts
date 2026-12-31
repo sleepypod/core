@@ -430,6 +430,8 @@ describe('Celsius display', () => {
     expect(sigValueFromDisplay('{side}.surfaceTemp.spread', 5, 'C')).toBe(9)
     expect(sigValueToDisplay('{side}.heartRate', 60, 'C')).toBe(60)
     expect(sigValueToDisplay('ambient.temperature', 77, 'F')).toBe(77)
+    expect(sigValueFromDisplay('ambient.temperature', 77.5, 'F')).toBe(77.5)
+    expect(sigValueFromDisplay('{side}.surfaceTemp.spread', 2.5, 'F')).toBe(2.5)
   })
 
   it('reads the sentence in °C', () => {
