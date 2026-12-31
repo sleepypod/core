@@ -81,6 +81,27 @@ it.each(['dial', 'slider'] as const)('adjusts %s by keyboard with bounds and ign
   expect(onCommit).toHaveBeenCalledTimes(6)
 })
 
+it.each(['dial', 'slider'] as const)('steps the %s by one visible Celsius offset and commits whole °F', (variant) => {
+  const onChange = vi.fn(), onCommit = vi.fn()
+  const props = { variant, display: 'offset', unit: 'C', onChange, onCommit } as const
+  const { rerender } = render(<TempControl {...props} targetF={80} />)
+  const control = screen.getByRole('slider')
+  expect(control.getAttribute('aria-valuetext')).toBe('0 (27°C), holding')
+  for (const [key, targetF, offset, celsius] of [
+    ['ArrowUp', 82, '+1', 28],
+    ['ArrowLeft', 81, '0', 27],
+    ['ArrowDown', 79, '−1', 26],
+    ['ArrowRight', 81, '0', 27],
+  ] as const) {
+    fireEvent.keyDown(control, { key })
+    expect(onChange).toHaveBeenLastCalledWith(targetF)
+    expect(onCommit).toHaveBeenLastCalledWith(targetF)
+    rerender(<TempControl {...props} targetF={targetF} />)
+    expect(screen.getByTestId('temp-numeral').textContent).toBe(offset)
+    expect(control.getAttribute('aria-valuetext')).toBe(`${offset} (${celsius}°C), holding`)
+  }
+})
+
 it.each(['dial', 'slider'] as const)('drags and commits the %s, clamping at its ends', (variant) => {
   const onChange = vi.fn(), onCommit = vi.fn()
   render(<TempControl variant={variant} targetF={80} onChange={onChange} onCommit={onCommit} />)

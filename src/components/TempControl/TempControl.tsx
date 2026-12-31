@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { TEMP } from '@/src/lib/tempColors'
-import { setpointFToDisplay, type TempUnit } from '@/src/lib/tempUtils'
+import { setpointFToDisplay, toF, type TempUnit } from '@/src/lib/tempUtils'
 import { formatLevel, formatSecondary } from '@/src/components/TempScreen/nightPhases'
 import { offsetLabel } from '@/src/components/TempScreen/tempScreenUtils'
 import type { TempDisplay } from '@/src/providers/PrefsProvider'
@@ -132,11 +132,15 @@ export function TempControl({
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!interactive) return
-    let next: number | null = null
-    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') next = clampF(Math.round(targetF) + 1)
-    if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') next = clampF(Math.round(targetF) - 1)
-    if (next == null) return
+    let delta: number
+    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') delta = 1
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') delta = -1
+    else return
     e.preventDefault()
+    // Offset labels count whole display degrees, so step from the rounded reading.
+    const next = displayMode === 'offset' && unit === 'C'
+      ? clampF(Math.round(toF(display + delta)))
+      : clampF(Math.round(targetF) + delta)
     onChange?.(next)
     onCommit?.(next)
   }
