@@ -130,12 +130,21 @@ both are on.
 | `<prefix>/<device-id>/state/biometrics/<side>` | pod → broker | latest HR / HRV / BR |
 | `<prefix>/<device-id>/state/environment/ambient` | pod → broker | `{"ts": <epoch_ms>, "temperature": <number\|null>, "humidity": <number\|null>}` (°C, %) |
 | `<prefix>/<device-id>/state/<side>/alarm` | pod → broker | `{"ts", "nextAlarm": <ISO\|null>, "time": "HH:mm", "day", "wakeWindowMinutes", "wakeWindowStart": <ISO\|null>, "ringing", "snoozedUntil": <ISO\|null>}` |
+| `<prefix>/<device-id>/state/<side>/away` | pod → broker | `{"ts", "awayMode", "awayStart": <ISO\|null>, "awayReturn": <ISO\|null>}` |
+| `<prefix>/<device-id>/state/<side>/presence` | pod → broker | `{"ts", "occupied", "classification": "person"\|"light"\|"none", "available"}` |
+| `<prefix>/<device-id>/state/maintenance` | pod → broker | `{"ts", "primePodDaily", "primePodTime": "HH:mm", "rebootDaily", "rebootTime": "HH:mm"}` |
+| `<prefix>/<device-id>/state/version` | pod → broker | `{"version": <vX.Y.Z\|null>, "branch", "commitHash", "commitTitle", "buildDate"}` (the sleepypod build) |
+| `<prefix>/<device-id>/state/firmware` | pod → broker | `{"version": <"40-char hex"\|null>}` (the pod firmware build hash from `/etc/rat_version`; `null` when it cannot be read) |
 | `<prefix>/<device-id>/cmd/set-temperature` | broker → pod | `{"side","temperature","duration?"}` |
 | `<prefix>/<device-id>/cmd/set-power` | broker → pod | `{"side","powered","temperature?"}` |
 | `<prefix>/<device-id>/cmd/set-alarm` | broker → pod | `{"side","vibrationIntensity","vibrationPattern","duration"}` |
 | `<prefix>/<device-id>/cmd/clear-alarm` | broker → pod | `{"side"}` (stops the alarm and any snooze) |
 | `<prefix>/<device-id>/cmd/snooze-alarm` | broker → pod | `{"side","duration?"}` (seconds, 60–1800) |
 | `<prefix>/<device-id>/cmd/start-priming` | broker → pod | `{}` |
+| `<prefix>/<device-id>/cmd/set-away-mode` | broker → pod | `{"side","awayMode"}` |
+| `<prefix>/<device-id>/cmd/set-daily-prime` | broker → pod | `{"primePodDaily?","primePodTime?"}` (at least one; time as `HH:mm`) |
+| `<prefix>/<device-id>/cmd/set-daily-reboot` | broker → pod | `{"rebootDaily?","rebootTime?"}` (at least one; time as `HH:mm`) |
+| `<prefix>/<device-id>/cmd/reboot` | broker → pod | `{}` (reboots the pod now; an empty payload is ignored) |
 
 With Home Assistant discovery on, each side also gets a **Next alarm**
 sensor (a timestamp: when that side's alarm next goes off, in the pod's
@@ -153,9 +162,48 @@ the bed: it lasts the ringing alarm's own snooze length (shortened by its
 snooze taper, kept within 1–30 min) and the alarm comes back with the same
 vibration. Put `duration` in the payload to snooze for a set time instead.
 
+Per-side entities are named after the side's name in the app: with the sides
+named Jon and Heidi you get **Jon presence**, **Heidi heart rate** and so on
+(the thermostats are **Jon side** and **Heidi side**). A side with no name
+uses **Left** / **Right**, and so do both sides when they share a name
+(ignoring case), so the two stay distinguishable. The pump sensors always use
+**Left** / **Right**: they describe a part of the pod, not a person. Rename a
+side in the app and Home Assistant picks up the new names within 30 s, with no
+restart. A rename changes only the display name: unique IDs and topics stay
+keyed on `left` / `right`, and entities Home Assistant already knows keep
+their entity IDs, so automations keep working and no duplicate entities
+appear. On a fresh install Home Assistant derives the entity IDs from the
+names current at first discovery (say `..._jon_presence`); later renames
+don't change them. A name you set yourself in Home Assistant is kept.
+
+Home Assistant discovery also adds:
+
+| Entity | Kind | Notes |
+|---|---|---|
+| **Left / Right away mode** | switch | Same as the away toggle in the app; the scheduled away window is in the attributes |
+| **Left / Right presence** | binary sensor (occupancy) | The occupancy the app and HomeKit show; `classification` and `available` are attributes. Unavailable, not off, while occupancy can't be sensed (`available` false: no fresh sensor frame or no calibration) and no movement was seen. Refreshes every 30 s |
+| **Priming** | binary sensor | On while the pod is priming |
+| **Prime** | button | Starts priming now (`cmd/start-priming`). Priming is loud; don't run it with someone in bed |
+| **Prime daily** | switch | Daily prime on or off. The pod also reboots an hour before a daily prime |
+| **Prime daily time** | text | `HH:mm`, 24-hour, in the pod's timezone |
+| **Reboot daily** | switch | Daily reboot on or off; the reboot time is also an attribute |
+| **Reboot daily time** | text | `HH:mm`, 24-hour, in the pod's timezone. Takes effect at once; while Reboot daily is off it is only stored. Separate from the reboot an hour before a daily prime, which follows Prime daily time |
+| **Reboot** | button (restart) | Reboots the pod now (`cmd/reboot`). Heating, cooling and any running alarm or prime stop until the pod is back up |
+| **Version** | sensor (diagnostic) | The sleepypod release, or the commit of a branch build |
+| **Firmware** | sensor (diagnostic) | The pod firmware's build hash, as Settings → Device shows it. Unknown when the pod reports none |
+
+A retained `cmd/reboot` that the broker redelivers when the bridge
+(re)connects is ignored, so a retained message cannot reboot the pod in a
+loop. A publish received while the bridge is connected reboots the pod once,
+whether or not it was flagged retain. An empty payload never reboots the pod, so
+clearing a retained `cmd/reboot` with a zero-length message is safe.
+
 Commands route through the same tRPC procedures the iOS app calls, so Zod
 input schemas validate every payload — the bridge cannot accidentally
 diverge from the app's safety envelope.
+The settings commands (`set-away-mode`, `set-daily-prime`, `set-daily-reboot`)
+accept only the fields listed above; a payload with any other field is
+rejected, so MQTT cannot reach the rest of the pod's settings.
 
 ### Example: turn off the left side from any MQTT client
 

@@ -1,6 +1,7 @@
 /**
  * Tests for the system router — internetStatus, setInternetAccess (block/
  * unblock + lock + error wrap), wifiStatus parsing, triggerUpdate spawn,
+ * reboot (delayed),
  * getLogSources active flag, getLogs newest-first reversal + ENOENT fallback,
  * getDiskUsage parse + dev fallback, getStorageBreakdown nullable mounts,
  * getVersion git-info parse + fallback.
@@ -8,13 +9,16 @@
  * child_process.execFile + spawn, fs/promises, and node:fs are mocked.
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const recordingMock = vi.hoisted(() => ({
   get: vi.fn(() => ({ loggingMode: 'quiet', debugUntil: null, healthHistory: true, rawArchive: true })),
   set: vi.fn(() => ({ loggingMode: 'off', debugUntil: null, healthHistory: true, rawArchive: true })),
 }))
 vi.mock('@/src/lib/recordingStore', () => ({ getRecordingPolicy: recordingMock.get, setRecordingPolicy: recordingMock.set }))
+
+const rebootMock = vi.hoisted(() => ({ rebootSystem: vi.fn(async () => undefined) }))
+vi.mock('@/src/hardware/systemReboot', () => ({ rebootSystem: rebootMock.rebootSystem }))
 
 const execMock = vi.hoisted(() => ({
   execFile: vi.fn((..._args: unknown[]) => {
@@ -73,6 +77,7 @@ vi.mock('node:fs/promises', () => ({ ...fsPromisesMock, default: fsPromisesMock 
 vi.mock('node:fs', () => ({ ...fsSyncMock, default: fsSyncMock }))
 
 const { systemRouter, getFirmwareSignals, _resetFirmwareSignalsForTest } = await import('@/src/server/routers/system')
+const { _resetFirmwareVersionForTest } = await import('@/src/lib/firmwareVersion')
 const caller = systemRouter.createCaller({})
 
 beforeEach(() => {
@@ -94,6 +99,7 @@ beforeEach(() => {
   delete process.env.PIEZO_SENSOR_SOURCE
   delete process.env.PIEZO_NATS_DISABLED
   _resetFirmwareSignalsForTest()
+  _resetFirmwareVersionForTest()
 })
 
 // Helper: queue execFile responses by command-name match
@@ -346,6 +352,40 @@ describe('system.wifiStatus', () => {
       ssid: 'Trailing\\',
       signal: null,
     })
+  })
+})
+
+describe('system.reboot', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    rebootMock.rebootSystem.mockReset().mockResolvedValue(undefined)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('responds first, then reboots a second later', async () => {
+    const result = await caller.reboot({})
+
+    expect(result).toEqual({
+      triggered: true,
+      message: 'Reboot started. The pod will be unavailable — poll for reconnection.',
+    })
+    expect(rebootMock.rebootSystem).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(999)
+    expect(rebootMock.rebootSystem).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(rebootMock.rebootSystem).toHaveBeenCalledExactlyOnceWith()
+    expect(execMock.spawn).not.toHaveBeenCalled()
+  })
+
+  it('swallows a failed reboot command, which rebootSystem has already logged', async () => {
+    rebootMock.rebootSystem.mockRejectedValue(new Error('sudo: a password is required'))
+
+    await expect(caller.reboot({})).resolves.toMatchObject({ triggered: true })
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(rebootMock.rebootSystem).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -962,6 +1002,23 @@ describe('system.getSensorSource', () => {
     })
   })
 
+  it('reports the firmware version from /etc/rat_version, and null when it is missing or not a hash', async () => {
+    routeExec(() => enoent)
+    const rat = (content: string | Error) => fsPromisesMock.readFile.mockImplementation((async (path: string) => {
+      if (path !== '/etc/rat_version' || content instanceof Error) throw content instanceof Error ? content : enoent
+      return content
+    }) as never)
+
+    rat('cb31cf9d05e15197723d53491dd99d27331a0357\n')
+    expect((await caller.getSensorSource({})).firmware.version).toBe('cb31cf9d05e15197723d53491dd99d27331a0357')
+    _resetFirmwareVersionForTest()
+    rat('not a hash\n')
+    expect((await caller.getSensorSource({})).firmware.version).toBeNull()
+    _resetFirmwareVersionForTest()
+    rat(enoent)
+    expect((await caller.getSensorSource({})).firmware.version).toBeNull()
+  })
+
   it('classifies a NATS pod and picks the newest frame across types', async () => {
     routeExec((file, args) => {
       if (file === 'systemctl' && args[0] === 'show') return 'loaded\n'
@@ -1116,7 +1173,7 @@ describe('system.getSensorSource', () => {
     expect(first.firmware.generation).toBe('nats')
     expect(execMock.execFile).toHaveBeenCalledTimes(4)
     expect(fsPromisesMock.stat).toHaveBeenCalledTimes(1)
-    expect(fsPromisesMock.readFile).toHaveBeenCalledTimes(1)
+    expect(fsPromisesMock.readFile.mock.calls.map(c => (c as unknown[])[0])).toEqual(['/opt/eight/bin/frank.sh', '/etc/rat_version'])
     const signals = await getFirmwareSignals()
 
     execMock.execFile.mockClear()

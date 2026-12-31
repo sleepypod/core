@@ -19,6 +19,14 @@ it('fans live piezo and health frames out with monotonic observation time and sk
   expect(first.failed).not.toHaveBeenCalled()
 })
 
+it('keeps converted Pod 2 cover piezo frames out of biometric evaluation', () => {
+  const consumer = listener()
+  subscribeProspectiveFrames(consumer)
+  publishProspectiveFrame({ type: 'piezo-dual', source: 'piezo-sub' }, false, 1000)
+  publishProspectiveFrame({ type: 'piezo-dual' }, false, 1000)
+  expect(consumer.frame.mock.calls.map(([frame]) => frame)).toEqual([{ type: 'piezo-dual' }])
+})
+
 it('drops a throwing consumer after telling it the stream failed and bounds subscribers', () => {
   const broken = {
     frame: vi.fn(() => {

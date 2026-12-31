@@ -36,6 +36,19 @@ On older installs without these options, use:
 journalctl -u frank.service -u sleepypod.service --since '2026-10-05 19:50:00 UTC' --until '2026-10-05 20:05:00 UTC' --no-pager
 ```
 
+If heart rate and breathing never appear (for example a Pod 2 cover on a Pod 3
+hub, which sends `piezo-sub` records), run the guided piezo capture. It records
+an empty bed, then someone lying on each side, reports whether each piezo
+responds to a body, and bundles the captures with the module logs and a regular
+`sp-bundle-logs` bundle. It reads sensor data from NATS, so it needs firmware
+that publishes there (current Pod 3 hub, Pod 4 and Pod 5 firmware); on an older
+`.RAW`-only pod the capture fails and the bundle carries only the logs:
+
+```bash
+sp-piezo-diag                  # three 90 s phases; press Enter between them
+sp-piezo-diag --seconds 120    # longer phases
+```
+
 SSH setup and hardening: `scripts/README.md`, `docs/DEPLOYMENT.md`.
 
 ## Data paths

@@ -27,6 +27,7 @@ Unknown record types pass through unchanged with a one-time warning log.
 """
 
 import logging
+import struct
 from typing import Optional
 
 log = logging.getLogger(__name__)
@@ -44,7 +45,7 @@ NO_SENSOR_INT = -32768
 # (and frzTherm, already consumed by the sleep-detector's pump-state gate),
 # which is exactly what this set exists to flag.
 KNOWN_RECORD_TYPES = frozenset({
-    "capSense", "capSense2", "piezo-dual",
+    "capSense", "capSense2", "piezo-dual", "piezo-sub",
     "bedTemp", "bedTemp2",
     "frzTemp", "frzHealth", "frzTherm",
     "sensHealth", "frzWater", "lps",
@@ -157,6 +158,64 @@ def normalize_bed_temp(rec: dict) -> Optional[dict]:
 
 def is_bed_temp_record(rec: dict) -> bool:
     return rec.get("type") in ("bedTemp", "bedTemp2")
+
+
+# piezo-sub (Pod 3 hub + Pod 2 cover): one 12-bit channel per side at 1 kHz,
+# uint16 little-endian. Mid-scale of a 12-bit ADC; the field capture idled at
+# ~2068.
+PIEZO_SUB_MIDSCALE = 2048
+
+# Rate the biometrics pipeline expects (piezo-dual).
+PIEZO_DUAL_HZ = 500
+
+
+def _piezo_sub_channel(side) -> bytes:
+    """Decode one piezo-sub side to piezo-dual int32 LE bytes at 500 Hz.
+
+    Centres on the ADC mid-scale (a fixed offset, not a per-record mean, so
+    record boundaries don't step) and averages adjacent sample pairs, which
+    halves the rate and low-passes in one step. Counts are not rescaled:
+    nothing yet ties a 12-bit count to piezo-dual's int32 units, and an
+    arbitrary gain would trip the fixed presence thresholds on noise alone.
+    """
+    samples = side.get("samples") if isinstance(side, dict) else None
+    if not isinstance(samples, (bytes, bytearray, memoryview)):
+        return b""
+    count = len(samples) // 2
+    count -= count % 2
+    if count == 0:
+        return b""
+    raw = struct.unpack(f"<{count}H", bytes(samples[:count * 2]))
+    paired = [
+        (raw[i] + raw[i + 1] - 2 * PIEZO_SUB_MIDSCALE) // 2
+        for i in range(0, count, 2)
+    ]
+    return struct.pack(f"<{len(paired)}i", *paired)
+
+
+def normalize_piezo_record(rec: dict) -> dict:
+    """Return a piezo-sub record as the piezo-dual record every consumer reads.
+
+    Any other record is returned unchanged. The result keeps ``source`` and the
+    per-side ``sourceGain`` (piezo-dual's own ``gain`` is a scalar) so
+    diagnostics can tell a converted record apart.
+    """
+    if rec.get("type") != "piezo-sub":
+        return rec
+    left = rec.get("left")
+    right = rec.get("right")
+    return {
+        "type": "piezo-dual",
+        "ts": rec.get("ts"),
+        "freq": PIEZO_DUAL_HZ,
+        "left1": _piezo_sub_channel(left),
+        "right1": _piezo_sub_channel(right),
+        "source": "piezo-sub",
+        "sourceGain": {
+            "left": left.get("gain") if isinstance(left, dict) else None,
+            "right": right.get("gain") if isinstance(right, dict) else None,
+        },
+    }
 
 
 def warn_unknown_type_once(rec: dict, pod_context: str = "") -> None:

@@ -932,6 +932,68 @@ describe('DeviceStateSync — sync targetTemperature behaviour without mutation'
     expect(readSide('right')?.powered_on_at).not.toBeNull()
   })
 
+  describe('a non-neutral target with no countdown', () => {
+    // What the firmware reports right after it boots: its last target,
+    // restored without a running timer.
+    const retained = status({ side: 'right', targetTemperature: 90, currentLevel: 0, targetLevel: 27, heatingDuration: 0 })
+
+    it('keeps a side that was off off, across repeated polls (the reboot before the daily prime)', async () => {
+      seedSide('right', false, null)
+
+      await sync.sync(retained)
+      await sync.sync(retained)
+
+      expect(readSide('right')).toEqual(expect.objectContaining({
+        is_powered: 0,
+        target_temperature: null,
+        powered_on_at: null,
+      }))
+    })
+
+    it('reads a side with no saved state as off', async () => {
+      await sync.sync(retained)
+
+      expect(readSide('right')).toEqual(expect.objectContaining({ is_powered: 0, target_temperature: null }))
+    })
+
+    it('keeps a side that was on on, with the firmware target (firmware without a countdown)', async () => {
+      seedSide('right', true, 85)
+      const before = readSide('right')?.powered_on_at
+
+      await sync.sync(retained)
+
+      expect(readSide('right')).toEqual(expect.objectContaining({
+        is_powered: 1,
+        target_temperature: 90,
+        powered_on_at: before,
+      }))
+    })
+
+    it('reads a side on once a countdown runs, then keeps it on when the countdown reads zero', async () => {
+      seedSide('right', false, null)
+      await sync.sync(retained)
+
+      await sync.sync(status({ side: 'right', targetTemperature: 90, targetLevel: 27, heatingDuration: 28_800 }))
+      expect(readSide('right')?.is_powered).toBe(1)
+      expect(readSide('right')?.powered_on_at).not.toBeNull()
+
+      // A zero without a confirmed expiry (e.g. the first poll after a
+      // restart) is not proof the session ended.
+      const restarted = new DeviceStateSync()
+      await restarted.sync(retained)
+      expect(readSide('right')?.is_powered).toBe(1)
+    })
+
+    it('still turns the side off on a neutral target', async () => {
+      seedSide('right', true, 85)
+      await sync.sync(retained)
+
+      await sync.sync(status({ side: 'right', targetLevel: 0, heatingDuration: 0 }))
+
+      expect(readSide('right')).toEqual(expect.objectContaining({ is_powered: 0, target_temperature: null, powered_on_at: null }))
+    })
+  })
+
   it('podVersion field on status payload is irrelevant to upsert', async () => {
     const s = status({ side: 'right', currentLevel: 5, targetLevel: 5, heatingDuration: 100 })
     // Sanity that mocked enum is wired up through types
@@ -979,6 +1041,23 @@ describe('DeviceStateSync — thermal_state history', () => {
     const left = rows('left')
     expect(left.map(r => r.is_powered)).toEqual([1, 0])
     expect(left[1]).toMatchObject({ target_temp_f: null, current_temp_f: null })
+  })
+})
+
+describe('DeviceStateSync — thermal_state after a reboot', () => {
+  beforeEach(() => {
+    resetSchema()
+    _resetMutationStamps()
+  })
+
+  it('records a side that was off as off when the firmware boots with its last target', async () => {
+    seedSide('left', false, null)
+    await new DeviceStateSync().sync(status({ side: 'left', targetTemperature: 90, targetLevel: 27, heatingDuration: 0 }))
+
+    const rows = (biometricsSqlite as any)
+      .prepare('SELECT is_powered, target_temp_f FROM thermal_state WHERE side = ? ORDER BY id')
+      .all('left')
+    expect(rows).toEqual([{ is_powered: 0, target_temp_f: null }])
   })
 })
 

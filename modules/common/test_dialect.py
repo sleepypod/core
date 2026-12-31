@@ -2,11 +2,14 @@
 import logging
 
 import common.dialect as dialect
+import struct
+
 from common.dialect import (
     KNOWN_RECORD_TYPES,
     is_bed_temp_record,
     log_capsense_status_once,
     normalize_bed_temp,
+    normalize_piezo_record,
 )
 
 
@@ -129,7 +132,7 @@ class TestDispatch:
 
 class TestKnownRecordTypes:
     def test_covers_all_parsed_dialects(self):
-        for t in ("capSense", "capSense2", "piezo-dual", "bedTemp", "bedTemp2",
+        for t in ("capSense", "capSense2", "piezo-dual", "piezo-sub", "bedTemp", "bedTemp2",
                   "frzTemp", "frzHealth", "frzTherm",
                   "sensHealth", "frzWater", "lps",
                   "tap-gesture", "alarm-info"):
@@ -140,6 +143,60 @@ class TestKnownRecordTypes:
         # trigger warn_unknown_type_once, not be silently ignored.
         assert "blanketReadings" not in KNOWN_RECORD_TYPES
         assert "log" not in KNOWN_RECORD_TYPES
+
+
+def _piezo_sub(left, right, ts=1765100000):
+    """piezo-sub as the Pod 2 cover publishes it: 1 kHz uint16 LE per side."""
+    return {
+        "type": "piezo-sub", "ts": ts, "freq": 1000, "part": 0,
+        "left": {"gain": 405, "samples": struct.pack(f"<{len(left)}H", *left)},
+        "right": {"gain": 405, "samples": struct.pack(f"<{len(right)}H", *right)},
+    }
+
+
+def _int32(buf):
+    return list(struct.unpack(f"<{len(buf) // 4}i", buf))
+
+
+class TestNormalizePiezoRecord:
+    def test_other_records_pass_through_unchanged(self):
+        rec = {"type": "piezo-dual", "left1": b"\x00" * 4}
+        assert normalize_piezo_record(rec) is rec
+        assert normalize_piezo_record(POD3_BED_TEMP_V1) is POD3_BED_TEMP_V1
+
+    def test_converts_to_piezo_dual_at_500_hz(self):
+        rec = normalize_piezo_record(_piezo_sub([2068] * 1000, [2048] * 1000))
+        assert rec["type"] == "piezo-dual"
+        assert rec["freq"] == 500
+        assert rec["ts"] == 1765100000
+        for ch in ("left1", "right1"):
+            # Same buffer shape as a native piezo-dual record: 500 int32 LE.
+            assert len(rec[ch]) == 2000
+        assert "left2" not in rec and "right2" not in rec
+
+    def test_centres_on_midscale_and_averages_pairs(self):
+        rec = normalize_piezo_record(_piezo_sub([2048, 2050, 2040, 2041, 4095, 0], [2068] * 6))
+        assert _int32(rec["left1"]) == [1, -8, -1]
+        assert _int32(rec["right1"]) == [20, 20, 20]
+
+    def test_odd_and_truncated_buffers_drop_the_tail(self):
+        rec = _piezo_sub([2048, 2050, 2052], [2048] * 4)
+        rec["right"]["samples"] = rec["right"]["samples"] + b"\x01"
+        out = normalize_piezo_record(rec)
+        assert _int32(out["left1"]) == [1]
+        assert _int32(out["right1"]) == [0, 0]
+
+    def test_missing_side_yields_empty_channel(self):
+        rec = _piezo_sub([2048] * 4, [2048] * 4)
+        del rec["left"]
+        out = normalize_piezo_record(rec)
+        assert out["left1"] == b""
+        assert out["sourceGain"] == {"left": None, "right": 405}
+
+    def test_marks_the_source(self):
+        out = normalize_piezo_record(_piezo_sub([2048] * 4, [2048] * 4))
+        assert out["source"] == "piezo-sub"
+        assert out["sourceGain"] == {"left": 405, "right": 405}
 
 
 # capSense records from the field NATS capture (Pod 3 dialect + new status key).

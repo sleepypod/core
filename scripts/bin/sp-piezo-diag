@@ -1,0 +1,99 @@
+#!/bin/bash
+set -uo pipefail
+
+# sp-piezo-diag — guided piezo capture for covers with no heart rate or
+# breathing data (Pod 2 covers sending piezo-sub, first of all).
+#
+# Walks through three short captures (empty bed, someone on the left, someone
+# on the right), reports whether each piezo responds to a body, and packs the
+# captures, the report, the biometrics module logs and a regular
+# sp-bundle-logs bundle into /tmp/sleepypod-piezo-diag-<ts>.tar.gz.
+#
+# Usage:
+#   sp-piezo-diag                     # three 90 s phases, Enter between them
+#   sp-piezo-diag --seconds 120       # longer phases
+#   sp-piezo-diag --phases empty      # one phase only
+#   sp-piezo-diag --no-prompt         # timed phases, 15 s to get in position
+
+INSTALL_DIR="${INSTALL_DIR:-/home/dac/sleepypod-core}"
+MODULES_DIR="${SLEEPYPOD_MODULES_DIR:-/opt/sleepypod/modules}"
+if [ -r /etc/sleepypod/data-dir ] && [ -s /etc/sleepypod/data-dir ]; then
+  DATA_DIR="$(cat /etc/sleepypod/data-dir)"
+else
+  DATA_DIR="/persistent/sleepypod-data"
+fi
+
+case "${1:-}" in
+  -h|--help)
+    sed -n '4,16p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0 ;;
+esac
+
+# The piezo-processor's environment already has nats-py, cbor2 and numpy, so
+# this works with the pod's internet blocked.
+PYTHON=""
+for candidate in "$MODULES_DIR/piezo-processor/.venv/bin/python" \
+                 "$MODULES_DIR/calibrator/.venv/bin/python"; do
+  if [ -x "$candidate" ]; then PYTHON="$candidate"; break; fi
+done
+if [ -z "$PYTHON" ]; then
+  echo "Cannot find the biometrics module Python under $MODULES_DIR." >&2
+  echo "Is sleepypod installed with its biometrics modules?" >&2
+  exit 1
+fi
+SCRIPT="$INSTALL_DIR/scripts/piezo-diag.py"
+if [ ! -f "$SCRIPT" ]; then
+  echo "Missing $SCRIPT — update sleepypod first (sp-update)." >&2
+  exit 1
+fi
+
+# Raw sensor captures: keep the staging files and the archive private.
+umask 077
+TS="$(date +%Y%m%d-%H%M%S)"
+if ! STAGE="$(mktemp -d -t sleepypod-piezo-diag.XXXXXX)" || [ -z "$STAGE" ]; then
+  echo "Cannot create a staging directory under ${TMPDIR:-/tmp}." >&2
+  exit 1
+fi
+OUT="${TMPDIR:-/tmp}/sleepypod-piezo-diag-${TS}.tar.gz"
+trap 'rm -rf "$STAGE"' EXIT
+
+echo "sleepypod piezo diagnostic"
+echo "Follow the prompts. Each phase records for a minute or two; keep still while it runs."
+
+# --out and --db go last so they win over any passed in: the archive only
+# packs the staging directory.
+SLEEPYPOD_MODULES_DIR="$MODULES_DIR" "$PYTHON" "$SCRIPT" \
+  "$@" --out "$STAGE/piezo" --db "$DATA_DIR/biometrics.db"
+status=$?
+if [ "$status" -ne 0 ]; then
+  echo "Capture did not finish (exit $status); bundling what there is." >&2
+fi
+
+# Biometrics module logs, current boot: what each module made of the records.
+mkdir -p "$STAGE/journals"
+for svc in sleepypod-piezo-processor sleepypod-calibrator \
+           sleepypod-sleep-detector sleepypod-environment-monitor; do
+  journalctl -u "$svc.service" -b --no-pager 2>&1 | tail -n 400 > "$STAGE/journals/$svc.log"
+done
+journalctl -u sleepypod.service -b --no-pager 2>/dev/null \
+  | grep -iE "sensorStream|piezo|nats" | tail -n 200 > "$STAGE/journals/sleepypod-sensors.log"
+
+echo "Adding the regular support bundle…"
+bundle_out="$(TMPDIR="$STAGE" sp-bundle-logs 2>&1)"
+bundle_status=$?
+echo "$bundle_out" | tail -n 5 > "$STAGE/sp-bundle-logs.txt"
+if [ "$bundle_status" -ne 0 ]; then
+  echo "The regular support bundle failed (exit $bundle_status); the piezo capture is still included." >&2
+  [ "$status" -eq 0 ] && status=3
+fi
+
+if ! tar -czf "$OUT" -C "$STAGE" .; then
+  echo "Error: failed to create $OUT" >&2
+  exit 1
+fi
+
+echo ""
+echo "Done: $OUT"
+echo "Please send this file back to the sleepypod team (Discord or the GitHub issue)."
+echo "To copy it to your computer:  scp -P 8822 root@<pod-ip>:$OUT ."
+exit "$status"

@@ -2448,3 +2448,31 @@ class TestHeartbeatLifecycleRetries:
         front.flush.assert_called_once_with(shutdown=True)
         vitals.flush.assert_called_once_with()
         conn.close.assert_called_once_with()
+
+    @pytest.mark.parametrize("source, reaches_vitals", [(None, True), ("piezo-sub", False)])
+    def test_converted_pod2_cover_records_never_reach_vitals(self, monkeypatch, tmp_path, source, reaches_vitals):
+        import main
+        from unittest.mock import MagicMock
+        monkeypatch.setattr(main, 'BIOMETRICS_DB', tmp_path / 'biometrics.db')
+        monkeypatch.setattr(main, 'open_biometrics_db', lambda: MagicMock())
+        monkeypatch.setattr(main, 'KNOWN_RECORD_TYPES', {"piezo-dual"})
+        for name in ['FrzHealthPumpState', 'SingleSleeperMode', 'BedPresence',
+                     'RuntimeCoordinator', 'SingleSleeperVitals', 'report_health']:
+            monkeypatch.setattr(main, name, MagicMock())
+        gate = MagicMock()
+        gate.return_value.check.return_value = False
+        monkeypatch.setattr(main, 'PumpGate', gate)
+        side = MagicMock()
+        monkeypatch.setattr(main, 'SideProcessor', MagicMock(return_value=side))
+        front = MagicMock()
+        monkeypatch.setattr(main, 'BeatFront', MagicMock(return_value=front))
+        record = {"type": "piezo-dual", "ts": 1765100000, "freq": 500,
+                  "left1": b"\x01\x00\x00\x00" * 500, "right1": b"\x01\x00\x00\x00" * 500}
+        if source:
+            record["source"] = source
+        follower = MagicMock()
+        follower.read_records.side_effect = lambda *, on_poll: iter([record])
+        monkeypatch.setattr(main, 'create_follower', MagicMock(return_value=follower))
+        main.main()
+        assert front.push.called is reaches_vitals
+        assert side.ingest.called is reaches_vitals

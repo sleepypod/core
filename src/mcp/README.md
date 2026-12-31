@@ -99,7 +99,7 @@ claude mcp add --transport http sleepypod http://192.168.1.88:3000/api/mcp
 | "Something's wrong" / "Is the bed actually cooling?" / "Is everything OK?" | `diagnose_pod` | `health.system`, `hardware`, `thermal`, `waterLevel.getLatest`, `getAlerts`, `pumpAlerts.list`, `system.getDiskUsage`, `getVersion`, `internetStatus` |
 | "Why are my biometrics empty?" / "Is the pod getting sensor data?" / "Which NATS subjects is it reading?" | `get_sensor_source` | `system.getSensorSource` |
 | "Show me the logs" / "Why did the sleep detector crash?" | `get_logs` | `system.getLogs` |
-| "Clear the pump alert" / "Restart the piezo service" / "Free up space" / "Update the software" | `pod_maintenance` | `pumpAlerts.acknowledgeAndRestore`, `waterLevel.dismissAlert`, `health.restartService`, `system.freeStorage`, `databases.checkIntegrity`, `system.triggerUpdate` |
+| "Clear the pump alert" / "Restart the piezo service" / "Free up space" / "Update the software" / "Reboot the pod" | `pod_maintenance` | `pumpAlerts.acknowledgeAndRestore`, `waterLevel.dismissAlert`, `health.restartService`, `system.freeStorage`, `databases.checkIntegrity`, `system.triggerUpdate`, `system.reboot` |
 
 ### Resources and prompts
 

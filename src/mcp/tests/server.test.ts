@@ -38,7 +38,7 @@ const callerMock = vi.hoisted(() => {
     health: { system: fn(), hardware: fn(), thermal: fn(), restartService: fn() },
     waterLevel: { getLatest: fn(), getAlerts: fn(), dismissAlert: fn() },
     pumpAlerts: { list: fn(), acknowledgeAndRestore: fn() },
-    system: { getDiskUsage: fn(), getVersion: fn(), internetStatus: fn(), getLogs: fn(), freeStorage: fn(), triggerUpdate: fn(), getSensorSource: fn() },
+    system: { getDiskUsage: fn(), getVersion: fn(), internetStatus: fn(), getLogs: fn(), freeStorage: fn(), triggerUpdate: fn(), reboot: fn(), getSensorSource: fn() },
     runOnce: { start: fn(), getActive: fn(), cancel: fn() },
     automations: {
       status: fn(), tonight: fn(), list: fn(), setEnabled: fn(), setDryRun: fn(), setKillSwitch: fn(),
@@ -721,6 +721,7 @@ describe('sleepypod MCP server', () => {
     callerMock.system.freeStorage.mockResolvedValue({ freedBytes: 10, removed: 1 })
     callerMock.databases.checkIntegrity.mockResolvedValue({})
     callerMock.system.triggerUpdate.mockResolvedValue({ triggered: true, branch: 'main', message: '' })
+    callerMock.system.reboot.mockResolvedValue({ triggered: true, message: '' })
 
     const call = (args: Record<string, unknown>) =>
       client.callTool({ name: 'pod_maintenance', arguments: args }) as Promise<CallToolResult>
@@ -737,6 +738,8 @@ describe('sleepypod MCP server', () => {
     expect(callerMock.databases.checkIntegrity).toHaveBeenCalledWith({})
     await call({ action: 'update_software', branch: 'feat/mcp' })
     expect(callerMock.system.triggerUpdate).toHaveBeenCalledWith({ branch: 'feat/mcp' })
+    await call({ action: 'reboot' })
+    expect(callerMock.system.reboot).toHaveBeenCalledWith({})
 
     const missing = await call({ action: 'restart_service' })
     expect(missing.isError).toBe(true)

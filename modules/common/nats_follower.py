@@ -41,6 +41,7 @@ from typing import Iterable, Optional
 
 import cbor2
 
+from common.dialect import normalize_piezo_record
 from common.raw_follower import RawFileFollower
 
 log = logging.getLogger(__name__)
@@ -323,6 +324,7 @@ class NatsFollower:
                 log.info("NatsFollower reading %s from %s", tail, subject)
             self._owner_last_monotonic[tail] = now
         self._msg_count += 1
+        record = normalize_piezo_record(record)
         self._offer(record)
         return record
 

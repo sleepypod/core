@@ -1,10 +1,10 @@
 # README media
 
-These images are copied without modification from the [sleepypod documentation site at `40c02fa`](https://github.com/sleepypod/sleepypod.github.io/tree/40c02fa5b76f522f4dff24129ca7df2472e2a3dd/public/media). Its [capture manifest](https://github.com/sleepypod/sleepypod.github.io/blob/40c02fa5b76f522f4dff24129ca7df2472e2a3dd/capture/manifest.json) records source revisions, capture methods, dimensions, and SHA-256 checksums.
+These images are copied without modification from the [sleepypod documentation site at `40c02fa`](https://github.com/sleepypod/sleepypod.github.io/tree/40c02fa5b76f522f4dff24129ca7df2472e2a3dd/public/media). Its [capture manifest](https://github.com/sleepypod/sleepypod.github.io/blob/40c02fa5b76f522f4dff24129ca7df2472e2a3dd/capture/manifest.json) records source revisions, capture methods, dimensions, and SHA-256 checksums. `core-temperature.png` is newer than that revision; it comes from the site's `scripts/capture-temperature-controls.mjs`.
 
 | Asset | Source | SHA-256 | License |
 | --- | --- | --- | --- |
-| `core-temperature.png` | Core `2c28d2e5`, unmodified production build with the in-browser demo simulation, 2880 × 2000 | `6edf1358…` | AGPL-3.0 |
+| `core-temperature.png` | Core `956cc001`, unmodified production build with the in-browser demo simulation, 2880 × 2000 | `be38b55a…` | AGPL-3.0 |
 | `ios-temperature.png` | iOS `5276c3c8`, upstream screenshot, 1206 × 2622 | `69887f10…` | AGPL-3.0 |
 | `dial-heating.png` | M5 rotary dial `ebcaba1f`, USB framebuffer capture, 240 × 240 | `a9c5bdca…` | MIT |
 

@@ -122,7 +122,7 @@ export function registerStatusTools(server: McpServer) {
   server.registerTool('get_sensor_source', {
     title: 'Get sensor data source',
     description:
-      'Where the pod reads raw sensor frames from: the firmware generation, whether the stream reads .RAW files or '
+      'Where the pod reads raw sensor frames from: the firmware generation and version (build hash), whether the stream reads .RAW files or '
       + 'NATS, and the age of the last frame. On NATS, the nats block lists the subject prefix mode (auto or pinned), '
       + 'the subscribed subjects, which prefix feeds each sensor subject, and observedPrefixes: every prefix seen '
       + 'publishing <prefix>.sens.*, with subscribed false for one the readers do not read. To diagnose empty '

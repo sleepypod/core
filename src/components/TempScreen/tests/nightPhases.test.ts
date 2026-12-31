@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   fForLevel,
   formatForDisplay,
+  formatSecondary,
   levelForF,
   nightPhases,
   phaseShiftUpdates,
@@ -56,6 +57,13 @@ describe('Eight Sleep levels', () => {
     expect(formatForDisplay(77, 'C', 'offset')).toBe('−2')
     expect(formatForDisplay(86, 'C', 'offset')).toBe('+3')
     expect(formatForDisplay(88, 'F', 'level')).toBe('+2')
+  })
+
+  it('pairs the big number with its other reading', () => {
+    expect(formatSecondary(81, 'F', 'degrees')).toBe('+1')
+    expect(formatSecondary(80, 'F', 'degrees')).toBe('0')
+    expect(formatSecondary(77, 'C', 'offset')).toBe('25°C')
+    expect(formatSecondary(88, 'F', 'level')).toBe('88°F')
   })
 })
 

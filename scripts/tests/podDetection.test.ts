@@ -139,6 +139,11 @@ it.each([persistent, legacy])('probes Python, package manager and OS independent
   expect(result.stdout).toContain('3.9.9 (in biometrics range: true, stdlib intact: false)')
   expect(result.stdout).toContain('ensurepip:            false')
 })
+it('reports stdlib not intact when only sqlite3 is missing', () => {
+  const python = (sqlite: number) => probes.replace('    *) return 1;;\n  esac', `    *sqlite3*) return ${sqlite};;\n    *) return 0;;\n  esac`)
+  expect(run(python(1)).stdout).toContain('stdlib intact: false')
+  expect(run(python(0)).stdout).toContain('stdlib intact: true')
+})
 it('reports unknown OS without metadata despite apt and an inherited generation', () => {
   expect(run(probes).stdout).toContain('OS:                   unknown')
 })

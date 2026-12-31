@@ -10,7 +10,7 @@ import { hhmmToMinutes } from '@/src/lib/scheduleTime'
 import { tempHue } from '@/src/lib/tempColors'
 import { setpointFToDisplay, type TempUnit } from '@/src/lib/tempUtils'
 import type { TempDisplay } from '@/src/providers/PrefsProvider'
-import { formatForDisplay, TEMPLATE_BEDTIME, TEMPLATE_WAKE, type NightPhaseKey } from './nightPhases'
+import { formatForDisplay, formatSecondary, TEMPLATE_BEDTIME, TEMPLATE_WAKE, type NightPhaseKey } from './nightPhases'
 import { summarizeDays } from './tempScreenUtils'
 import type { SideNightPhases } from './useNightPhases'
 
@@ -191,12 +191,16 @@ export function TempStepper({
 
       <div className="flex flex-1 items-center justify-center gap-4">
         <StepButton icon={Minus} label={`Cooler ${TAB_LABEL[selected].toLowerCase()}`} disabled={stepDisabled} off={off} onClick={() => step(-1)} />
-        <div
-          className={cn('min-w-[118px] text-center font-mono text-[52px] font-light leading-none', off && 'text-fg-2')}
-          aria-live="polite"
-          data-testid="stepper-value"
-        >
-          {off ? 'Off' : valueF == null ? '—' : formatForDisplay(valueF, unit, display)}
+        {/* The second reading hangs below so the number stays level with − / +. */}
+        <div className="relative min-w-[118px] text-center font-mono" aria-live="polite" aria-atomic="true">
+          <div className={cn('text-[52px] font-light leading-none', off && 'text-fg-2')} data-testid="stepper-value">
+            {off ? 'Off' : valueF == null ? '—' : formatForDisplay(valueF, unit, display)}
+          </div>
+          {!off && valueF != null && (
+            <div className="absolute inset-x-0 top-full mt-1.5 text-[13px] leading-none text-status" data-testid="stepper-secondary">
+              {formatSecondary(valueF, unit, display)}
+            </div>
+          )}
         </div>
         <StepButton icon={Plus} label={`Warmer ${TAB_LABEL[selected].toLowerCase()}`} disabled={stepDisabled} off={off} onClick={() => step(1)} />
       </div>

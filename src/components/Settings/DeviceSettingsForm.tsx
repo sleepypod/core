@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { RotateCcw, Wifi } from 'lucide-react'
+import { Play, RotateCcw, Wifi } from 'lucide-react'
 import { trpc } from '@/src/utils/trpc'
 import { Button, Card, CardHeader, InlineError, SegmentedControl, SelectValue, SettingRow, Slider, Toggle } from '@/src/components/ds'
 import { NumberField, SaveToast, SectionColumns, TimeField } from './SettingsLayout'
@@ -130,6 +130,14 @@ export function DeviceSettingsForm({ device }: { device: DeviceSettings }) {
   }, [])
 
   const rebootMutation = trpc.system.triggerUpdate.useMutation()
+
+  // Manual prime, e.g. after draining and refilling the tank. Held until the
+  // first status arrives so a prime already underway isn't started twice.
+  const deviceStatus = trpc.device.getStatus.useQuery({}, { refetchInterval: 10_000 })
+  const primeMutation = trpc.device.startPriming.useMutation({
+    onSuccess: () => utils.device.getStatus.invalidate(),
+  })
+  const isPriming = deviceStatus.data?.isPriming ?? false
 
   const isPending = mutation.isPending
 
@@ -493,6 +501,17 @@ export function DeviceSettingsForm({ device }: { device: DeviceSettings }) {
             label="Toggle daily prime pod"
           />
         </SettingRow>
+        <SettingRow label="Prime now" sub="Run a prime after draining or refilling the tank. Takes ~5 minutes.">
+          <Button
+            size="sm"
+            icon={Play}
+            onClick={() => primeMutation.mutate({})}
+            disabled={primeMutation.isPending || isPriming || !deviceStatus.data}
+          >
+            {isPriming ? 'Priming…' : primeMutation.isPending ? 'Starting…' : 'Start prime'}
+          </Button>
+        </SettingRow>
+        {primeMutation.error && <InlineError>{primeMutation.error.message}</InlineError>}
       </Card>
 
       <Card>
