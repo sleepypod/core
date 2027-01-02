@@ -114,16 +114,7 @@ done
 # build even when output-file tracing does not include the root metadata.
 if [ -s .git-info ]; then cp -f .git-info .next/standalone/.git-info; fi
 
-# Flags shared by BSD tar (macOS) and GNU tar (Linux). Never ship local
-# credentials, Git worktrees, or workstation-native modules (including those
-# traced into .next/standalone). Keep the standalone server: it embeds the
-# compiled config and avoids loading build-only plugins at runtime.
-COPYFILE_DISABLE=1 tar czf "$LOCAL_STAGE/sleepypod-core.tar.gz" \
-  --exclude='node_modules' --exclude='.next/cache' --exclude='.venv' --exclude='__pycache__' --exclude='.pytest_cache' \
-  --exclude='.git' --exclude='.env*' --exclude='*.db' --exclude='*.db-*' \
-  --exclude='.DS_Store' --exclude='test-results' --exclude='coverage' \
-  --exclude='.serena' --exclude='.claude' --exclude='.codex' --exclude='.ygg' \
-  -C "$BUILD_DIR" .
+"$SCRIPT_DIR/package-deploy-tarball" "$LOCAL_STAGE/sleepypod-core.tar.gz" "$BUILD_DIR"
 
 # Upload completely before invoking the updater. Use the deploy script's own
 # updater, so this also works on Pods/target branches with an older sp-update.

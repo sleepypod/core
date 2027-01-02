@@ -68,17 +68,7 @@ jobs:
       - name: Create deploy tarball
         run: |
           # Package source + .next build (no node_modules — installed on target)
-          tar czf /tmp/sleepypod-core.tar.gz \
-            --exclude='node_modules' \
-            --exclude='.next/cache' \
-            --exclude='.git' \
-            --exclude='.env*' \
-            --exclude='*.db' \
-            --exclude='*.db-*' \
-            --exclude='test-results' \
-            --exclude='.serena' \
-            --exclude='.claude' \
-            .
+          ./scripts/package-deploy-tarball /tmp/sleepypod-core.tar.gz .
           mv /tmp/sleepypod-core.tar.gz .
 
       - name: Upload artifact
