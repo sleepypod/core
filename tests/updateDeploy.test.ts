@@ -365,6 +365,7 @@ function deploy(fail: 'build' | 'transfer' | 'apply' | '' = '', branch = false, 
   const log = join(dir, 'log')
   mkdirSync(join(project, 'scripts'), { recursive: true })
   cpSync(join(repo, 'scripts/deploy'), join(project, 'scripts/deploy'))
+  cpSync(join(repo, 'scripts/package-deploy-tarball'), join(project, 'scripts/package-deploy-tarball'))
   put(join(project, 'scripts/bin/sp-update'), '# updater to upload')
   put(join(project, 'package.json'), '{"packageManager":"pnpm@10.34.5"}')
   put(join(project, '.env'), 'local-secret')
