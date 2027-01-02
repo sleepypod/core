@@ -34,9 +34,11 @@ echo ""
 #                      exact SHA the run built, not whatever's latest.
 #   --restore          List available DB backups and restore a selected one
 #   --node-modules-dir Where node_modules lives. Default: auto-pick rootfs vs
-#                      /persistent by total partition size (see scripts/lib/relocation-helpers).
+#                      /persistent by total partition size (ties prefer /persistent;
+#                      see scripts/lib/relocation-helpers).
 #   --swap-dir         Where the build-time swap file lives. Default: auto-pick
-#                      rootfs vs /persistent by total partition size.
+#                      rootfs vs /persistent by total partition size (ties prefer
+#                      /persistent), scaled to leave free-space headroom.
 INSTALL_LOCAL=false
 SKIP_SSH=false
 SSH_KEY_ARG=""
@@ -66,11 +68,22 @@ while [ $# -gt 0 ]; do
 done
 export NODE_MODULES_DIR
 
+# True when /persistent is mounted and either larger than rootfs or effectively
+# tied (within 5% of rootfs total — e.g. Pod 5 H08 ships / at 1949 MB and
+# /persistent at 1948 MB). Matches _prefer_persistent_partition in
+# scripts/lib/relocation-helpers.
+_prefer_persistent_partition() {
+  local rootfs_total_mb="${1:-0}"
+  local persistent_total_mb="${2:-0}"
+  [ "$persistent_total_mb" -gt 0 ] && [ $((persistent_total_mb * 100)) -ge $((rootfs_total_mb * 95)) ]
+}
+
 # Resolve DATA_DIR (SQLite home) before anything that touches it. Precedence:
 #   1. --data-dir / DATA_DIR env override
 #   2. /etc/sleepypod/data-dir written by a prior install run
-#   3. Auto: larger of rootfs vs /persistent (total size — same picker as
-#      swap below and node_modules in scripts/lib/relocation-helpers).
+#   3. Auto: larger of rootfs vs /persistent (total size; ties within 5% prefer
+#      /persistent — same picker as swap below and node_modules in
+#      scripts/lib/relocation-helpers).
 #
 # Restore mode (below) uses $DATA_DIR too, so this MUST run before that block.
 # Relocation-helpers isn't sourced yet (repo not on disk), so the picker is
@@ -94,9 +107,13 @@ else
   else
     _persistent_total_mb=0
   fi
-  if [ "$_persistent_total_mb" -gt "$_rootfs_total_mb" ]; then
+  if _prefer_persistent_partition "$_rootfs_total_mb" "$_persistent_total_mb"; then
     DATA_DIR="/persistent/sleepypod-data"
-    DATA_DIR_REASON="/persistent is the larger partition"
+    if [ "$_persistent_total_mb" -gt "$_rootfs_total_mb" ]; then
+      DATA_DIR_REASON="/persistent is the larger partition"
+    else
+      DATA_DIR_REASON="/persistent matches rootfs size (preferred over /)"
+    fi
   else
     DATA_DIR="/sleepypod-data"
     DATA_DIR_REASON="rootfs is the larger partition"
@@ -888,15 +905,45 @@ fix_db_permissions
 # relied on at runtime.
 #
 # Where it lives: same auto-picker as node_modules — pick the partition
-# with the larger total size. Override with --swap-dir.
+# with the larger total size (ties within 5% prefer /persistent). Override
+# with --swap-dir.
 #
 #   Pod 4 stock      / ≈ 5.8 GB total, /persistent ≈ 15 GB total → /persistent
 #   Pod 5            / ≈ 5.8 GB total, /persistent ≈ 15 GB total → /persistent
+#   Pod 5 H08        / ≈ 1949 MB total, /persistent ≈ 1948 MB total → /persistent
 #   Pod 3 + SD card  / ≈ 6.6 GB total, /persistent ≈ 966 MB total → rootfs
+#
+# Size: up to 1024 MB when there is plenty of room, capped at 25% of the
+# target partition's total size and leaving at least 500 MB free (matching
+# the installer's floor, strictly above sp-update's 300 MB check).
 #
 # Relocation-helpers isn't sourced yet (repo not on disk), so the picker
 # is inlined here, matching the iptables-helpers pattern above.
-SWAP_SIZE_MB=1024
+SWAP_MAX_MB=1024
+SWAP_MIN_MB=128
+SWAP_FREE_FLOOR_MB=500
+
+_compute_swap_size_mb() {
+  local total_mb="${1:-0}"
+  local avail_mb="${2:-0}"
+  local budget_mb=$((avail_mb - SWAP_FREE_FLOOR_MB))
+  local cap_mb=$((total_mb / 4))
+  local size_mb="$SWAP_MAX_MB"
+
+  if [ "$budget_mb" -lt "$size_mb" ]; then
+    size_mb="$budget_mb"
+  fi
+  if [ "$cap_mb" -lt "$size_mb" ]; then
+    size_mb="$cap_mb"
+  fi
+  if [ "$size_mb" -lt "$SWAP_MIN_MB" ]; then
+    size_mb=0
+  fi
+
+  echo "$size_mb"
+}
+
+SWAP_SIZE_MB=0
 swap_target_dir=""
 swap_reason=""
 if [ -n "$SWAP_DIR" ]; then
@@ -911,9 +958,13 @@ else
   else
     persistent_total_mb=0
   fi
-  if [ "$persistent_total_mb" -gt "$rootfs_total_mb" ]; then
+  if _prefer_persistent_partition "$rootfs_total_mb" "$persistent_total_mb"; then
     swap_target_dir="/persistent"
-    swap_reason="/persistent is the larger partition"
+    if [ "$persistent_total_mb" -gt "$rootfs_total_mb" ]; then
+      swap_reason="/persistent is the larger partition"
+    else
+      swap_reason="/persistent matches rootfs size (preferred over /)"
+    fi
   else
     swap_target_dir="/"
     swap_reason="rootfs is the larger partition"
@@ -923,6 +974,18 @@ fi
 if [ -z "$swap_target_dir" ]; then
   echo "Warning: no swap target chosen — skipping swap setup; on-pod builds may OOM" >&2
 else
+  # Probe the nearest directory df can inspect in case --swap-dir does not exist yet.
+  swap_probe_dir="$swap_target_dir"
+  swap_df_line=$(df -m "$swap_probe_dir" 2>/dev/null | awk 'NR==2{print $2, $4}' || true)
+  while [ -z "$swap_df_line" ] && [ "$swap_probe_dir" != "/" ]; do
+    swap_probe_dir=$(dirname "$swap_probe_dir")
+    swap_df_line=$(df -m "$swap_probe_dir" 2>/dev/null | awk 'NR==2{print $2, $4}' || true)
+  done
+  read -r swap_total_mb swap_avail_mb <<< "${swap_df_line:-0 0}"
+  swap_total_mb=${swap_total_mb:-0}
+  swap_avail_mb=${swap_avail_mb:-0}
+  SWAP_SIZE_MB=$(_compute_swap_size_mb "$swap_total_mb" "$swap_avail_mb")
+
   # Strip trailing slash so the joined path stays canonical (/swapfile, not //swapfile).
   SWAPFILE="${swap_target_dir%/}/swapfile"
   [ "$swap_target_dir" = "/" ] && SWAPFILE="/swapfile"
@@ -941,20 +1004,24 @@ else
     fi
   done
 
-  if ! swapon --show=NAME --noheadings 2>/dev/null | grep -qF "$SWAPFILE"; then
-    if [ ! -f "$SWAPFILE" ]; then
-      echo "Creating ${SWAP_SIZE_MB}M swap file at $SWAPFILE..."
-      fallocate -l "${SWAP_SIZE_MB}M" "$SWAPFILE" 2>/dev/null \
-        || dd if=/dev/zero of="$SWAPFILE" bs=1M count="$SWAP_SIZE_MB" status=none
-      chmod 0600 "$SWAPFILE"
-      mkswap "$SWAPFILE" >/dev/null
+  if [ ! -f "$SWAPFILE" ] && [ "$SWAP_SIZE_MB" -le 0 ]; then
+    echo "Warning: insufficient free space on $swap_target_dir (${swap_avail_mb}MB free, need >= $((SWAP_FREE_FLOOR_MB + SWAP_MIN_MB))MB) — skipping swap setup; on-pod builds may OOM" >&2
+  else
+    if ! swapon --show=NAME --noheadings 2>/dev/null | grep -qF "$SWAPFILE"; then
+      if [ ! -f "$SWAPFILE" ]; then
+        echo "Creating ${SWAP_SIZE_MB}M swap file at $SWAPFILE..."
+        fallocate -l "${SWAP_SIZE_MB}M" "$SWAPFILE" 2>/dev/null \
+          || dd if=/dev/zero of="$SWAPFILE" bs=1M count="$SWAP_SIZE_MB" status=none
+        chmod 0600 "$SWAPFILE"
+        mkswap "$SWAPFILE" >/dev/null
+      fi
+      swapon "$SWAPFILE" || echo "Warning: swapon failed; on-pod builds may OOM" >&2
     fi
-    swapon "$SWAPFILE" || echo "Warning: swapon failed; on-pod builds may OOM" >&2
-  fi
-  SWAP_FSTAB_LINE="$SWAPFILE none swap sw,nofail 0 0"
-  if ! grep -qF "$SWAP_FSTAB_LINE" /etc/fstab 2>/dev/null; then
-    sed -i "\\|^$SWAPFILE |d" /etc/fstab 2>/dev/null || true
-    echo "$SWAP_FSTAB_LINE" >> /etc/fstab
+    SWAP_FSTAB_LINE="$SWAPFILE none swap sw,nofail 0 0"
+    if ! grep -qF "$SWAP_FSTAB_LINE" /etc/fstab 2>/dev/null; then
+      sed -i "\\|^$SWAPFILE |d" /etc/fstab 2>/dev/null || true
+      echo "$SWAP_FSTAB_LINE" >> /etc/fstab
+    fi
   fi
 fi
 
