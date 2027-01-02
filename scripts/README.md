@@ -361,7 +361,7 @@ uv uses the firmware's `python3` when it is in range and imports `unittest`, `da
 ## File Locations
 
 - **Installation**: `/home/dac/sleepypod-core/`
-- **Database**: `$DATA_DIR/sleepypod.db` — `$DATA_DIR` is chosen at install time (larger of `/` vs `/persistent` by total partition size) and persisted to `/etc/sleepypod/data-dir`. Default on Pod 4/5: `/persistent/sleepypod-data`; on Pod 3 + SD card: `/sleepypod-data`. Override with `bash scripts/install --data-dir <path>`.
+- **Database**: `$DATA_DIR/sleepypod.db` — `$DATA_DIR` is chosen at install time (larger of `/` vs `/persistent` by total partition size; ties within 5% prefer `/persistent`, e.g. Pod 5 H08) and persisted to `/etc/sleepypod/data-dir`. Default on Pod 4/5 and Pod 5 H08: `/persistent/sleepypod-data`; on Pod 3 + SD card: `/sleepypod-data`. Override with `bash scripts/install --data-dir <path>`.
 - **Service**: `/etc/systemd/system/sleepypod.service`
 - **Environment**: `/home/dac/sleepypod-core/.env`
 
