@@ -6,6 +6,7 @@
 #
 #   Pod 4 stock      /  ≈ 5.8 GB total   /persistent ≈ 15 GB total
 #   Pod 5            /  ≈ 5.8 GB total   /persistent ≈ 15 GB total
+#   Pod 5 H08        /  ≈ 1949 MB total  /persistent ≈ 1948 MB total
 #   Pod 3 + SD card  /  ≈ 6.6 GB total   /persistent ≈ 966 MB total
 #
 # The previous revision unconditionally bind-mounted node_modules onto
@@ -21,7 +22,9 @@
 #
 # Decision precedence (highest first):
 #   1. NODE_MODULES_DIR env (set via install's --node-modules-dir flag)
-#   2. Auto: whichever of rootfs / /persistent has the larger total size.
+#   2. Auto: whichever of rootfs / /persistent has the larger total size
+#      (ties within 5% prefer /persistent so near-equal layouts like Pod 5 H08
+#      keep node_modules off rootfs).
 #
 # Bind mount, not symlink: the previous revision used
 #   ln -sfn /persistent/sleepypod-core/node_modules /home/dac/sleepypod-core/node_modules
@@ -72,6 +75,15 @@ _print_storage_banner() {
   echo ""
 }
 
+# True when /persistent is mounted and either larger than rootfs or effectively
+# tied (within 5% of rootfs total — e.g. Pod 5 H08 ships / at 1949 MB and
+# /persistent at 1948 MB). Matches _prefer_persistent_partition in scripts/install.
+_prefer_persistent_partition() {
+  local rootfs_total_mb="${1:-0}"
+  local persistent_total_mb="${2:-0}"
+  [ "$persistent_total_mb" -gt 0 ] && [ $((persistent_total_mb * 100)) -ge $((rootfs_total_mb * 95)) ]
+}
+
 # Picks an absolute target directory (writes to stdout). Never fails —
 # falls back to install_nm (rootfs) when /persistent is missing or smaller.
 _auto_pick_node_modules_target() {
@@ -89,7 +101,7 @@ _auto_pick_node_modules_target() {
     persistent_total=0
   fi
 
-  if [ "$persistent_total" -gt "$rootfs_total" ]; then
+  if _prefer_persistent_partition "$rootfs_total" "$persistent_total"; then
     echo "$PERSISTENT_APP_ROOT/node_modules"
   else
     echo "$install_nm"
@@ -109,7 +121,7 @@ ensure_persistent_node_modules() {
     if [ "$target" = "$install_nm" ]; then
       reason="rootfs is the larger partition (no bind mount needed)"
     else
-      reason="$PERSISTENT_ROOT is the larger partition"
+      reason="$PERSISTENT_ROOT is larger or matches rootfs size"
     fi
   fi
 
